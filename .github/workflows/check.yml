@@ -24,3 +24,6 @@ jobs:
           java-version: '21'
       - run: javac -g -d examples examples/Parcel.java
       - run: cargo run --locked -- examples/Parcel.class --method stamps --stdout
+      - run: cargo run --locked -- examples/Parcel.class --class-info --json
+      - run: jar --create --file examples/Parcel.jar -C examples Parcel.class
+      - run: cargo run --locked -- examples/Parcel.jar --class Parcel --method stamps --json
