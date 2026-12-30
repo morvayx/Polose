@@ -36,6 +36,43 @@ pub fn classes(path: &Path) -> Result<Vec<String>> {
     }
     Ok(names.into_iter().collect())
 }
+
+pub fn summary(path: &Path) -> Result<serde_json::Value> {
+    let mut archive = zip::ZipArchive::new(File::open(path)?)?;
+    let (mut files, mut compressed, mut uncompressed) = (0usize, 0u64, 0u64);
+    let mut versions = BTreeSet::new();
+    let mut manifest = false;
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i)?;
+        let name = entry.name()?;
+        if entry.is_dir() {
+            continue;
+        }
+        files += 1;
+        compressed = compressed
+            .checked_add(entry.compressed_size())
+            .context("archive size overflow")?;
+        uncompressed = uncompressed
+            .checked_add(entry.size())
+            .context("archive size overflow")?;
+        manifest |= name == "META-INF/MANIFEST.MF";
+        if let Some(version) = name
+            .strip_prefix("META-INF/versions/")
+            .and_then(|s| s.split_once('/'))
+            .and_then(|(n, _)| n.parse::<u32>().ok())
+        {
+            versions.insert(version);
+        }
+    }
+    let classes = classes(path)?;
+    let packages: BTreeSet<_> = classes
+        .iter()
+        .map(|name| name.rsplit_once('.').map(|(p, _)| p).unwrap_or("<default>"))
+        .collect();
+    Ok(
+        serde_json::json!({"entries":archive.len(),"files":files,"compressed_bytes":compressed,"uncompressed_bytes":uncompressed,"base_classes":classes.len(),"packages":packages,"has_manifest":manifest,"version_directories":versions}),
+    )
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +113,11 @@ mod tests {
         }
         zip.finish().unwrap();
         assert_eq!(classes(&path).unwrap(), vec!["pkg.A$Inner", "pkg.Z"]);
+        let report = summary(&path).unwrap();
+        assert_eq!(report["base_classes"], 2);
+        assert_eq!(report["files"], 5);
+        assert_eq!(report["version_directories"], serde_json::json!([21]));
+        assert_eq!(report["uncompressed_bytes"], 35);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

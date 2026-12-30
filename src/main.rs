@@ -119,6 +119,10 @@ struct Args {
     #[arg(long, conflicts_with_all=["out","stdout","tree","check","diff","dot","method","list_methods","class_name"])]
     list_classes: bool,
 
+    /// Summarize JAR packages and entry sizes without extracting files.
+    #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","class_info","labels","method","class_name","references"])]
+    jar_info: bool,
+
     /// Read class version and identity without requiring a JDK.
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","method"])]
     class_info: bool,
@@ -265,6 +269,29 @@ fn run(args: Args) -> Result<bool> {
         .unwrap_or("");
     let class = extension.eq_ignore_ascii_case("class");
     let jar = extension.eq_ignore_ascii_case("jar");
+    if args.jar_info {
+        let file = path
+            .filter(|_| jar)
+            .context("--jar-info requires a JAR file")?;
+        let info = archive::summary(file)?;
+        if args.json {
+            writeln!(
+                io::stdout().lock(),
+                "{}",
+                serde_json::to_string_pretty(&info)?
+            )?;
+        } else {
+            writeln!(io::stdout().lock(),"files {}\nbase classes {}\ncompressed bytes {}\nuncompressed bytes {}\nmanifest {}",info["files"],info["base_classes"],info["compressed_bytes"],info["uncompressed_bytes"],info["has_manifest"])?;
+            for package in info["packages"].as_array().unwrap() {
+                writeln!(
+                    io::stdout().lock(),
+                    "  package {}",
+                    visible_text(package.as_str().unwrap())
+                )?;
+            }
+        }
+        return Ok(true);
+    }
     if args.class_info {
         let file = path.context("--class-info requires a class or JAR file")?;
         let bytes = if jar {
@@ -601,6 +628,7 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         || args.class_name.is_some()
         || args.json
         || args.class_info
+        || args.jar_info
         || args.labels
         || args.references
     {
