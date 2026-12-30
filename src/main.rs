@@ -11,11 +11,15 @@ use std::{
 };
 
 /// Format Java source and display JVM bytecode in labeled blocks.
-#[derive(Parser)]
+#[derive(Parser, Clone)]
 #[command(version, name = "polose")]
 struct Args {
     /// File to read, or - for standard input. Omit to try Parcel.java.
     file: Option<PathBuf>,
+
+    /// Also format Java files in subdirectories without following symlinks.
+    #[arg(short, long, requires = "file")]
+    recursive: bool,
 
     /// Save to a new file instead of the default sibling copy.
     #[arg(short, long, conflicts_with_all=["stdout","tree","check"])]
@@ -111,6 +115,12 @@ fn safe_write(path: &Path, text: &str) -> Result<()> {
 }
 
 fn run(args: Args) -> Result<bool> {
+    if let Some(path) = args.file.as_deref().filter(|p| p.is_dir()) {
+        return run_directory(path, &args);
+    }
+    if args.recursive {
+        anyhow::bail!("--recursive requires a directory");
+    }
     let start = Instant::now();
     let path = args.file.as_deref().filter(|p| *p != Path::new("-"));
     let width = usize::from(args.indent);
@@ -197,6 +207,64 @@ fn run(args: Args) -> Result<bool> {
         );
     }
     Ok(true)
+}
+
+fn collect_files(root: &Path, recursive: bool, paths: &mut Vec<PathBuf>) -> Result<()> {
+    for entry in fs::read_dir(root).with_context(|| format!("cannot read {}", root.display()))? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_file()
+            && path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("java"))
+            && !entry.file_name().to_string_lossy().contains(".polose.")
+        {
+            paths.push(path);
+        } else if recursive && kind.is_dir() {
+            collect_files(&path, true, paths)?;
+        }
+    }
+    Ok(())
+}
+
+fn run_directory(root: &Path, args: &Args) -> Result<bool> {
+    if args.out.is_some() || args.stdout || args.tree || args.method.is_some() || args.bytecode {
+        anyhow::bail!("directory mode supports Java files with --indent or --check or --quiet");
+    }
+    let mut paths = Vec::new();
+    collect_files(root, args.recursive, &mut paths)?;
+    paths.sort();
+    if paths.is_empty() {
+        anyhow::bail!("no Java files found in {}", root.display());
+    }
+    let mut failed = 0;
+    let mut unchanged = true;
+    for path in &paths {
+        let mut item = args.clone();
+        item.file = Some(path.clone());
+        item.recursive = false;
+        if !args.quiet {
+            log("file", path.display());
+        }
+        match run(item) {
+            Ok(same) => unchanged &= same,
+            Err(error) => {
+                log("error", format_args!("{}  {error:#}", path.display()));
+                failed += 1;
+            }
+        }
+    }
+    if !args.quiet {
+        log(
+            "batch",
+            format_args!("files {}  failed {failed}", paths.len()),
+        );
+    }
+    if failed > 0 {
+        anyhow::bail!("{failed} files could not be processed");
+    }
+    Ok(unchanged)
 }
 
 fn main() -> std::process::ExitCode {

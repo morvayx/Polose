@@ -31,11 +31,17 @@ polose Example.java --tree
 polose Example.java --indent 2 --out readable.java
 polose Example.java --stdout
 polose readable.java --check
+polose src --recursive
 ```
 
 The first command creates `Example.polose.java` beside the input
 Existing files are preserved including the original
 Choose a fresh output name to format again
+
+Directory mode reads Java files in sorted order
+Use `--recursive` to include nested directories
+Generated `.polose.java` files and symlinks are skipped
+Each file gets its own sibling output and a failure does not stop the remaining files
 
 `--tree` prints line numbers and nesting guides without creating a file
 `--stdout` emits plain source for pipes and sends progress to stderr
