@@ -24,6 +24,14 @@ enum Color {
 }
 static COLOR: OnceLock<Color> = OnceLock::new();
 
+#[derive(Clone, Copy, Default, PartialEq, ValueEnum)]
+enum LineEnding {
+    #[default]
+    Preserve,
+    Lf,
+    Crlf,
+}
+
 /// Format Java source and display JVM bytecode in labeled blocks.
 #[derive(Parser, Clone)]
 #[command(version, name = "polose")]
@@ -62,6 +70,10 @@ struct Args {
     /// Spaces per indentation level.
     #[arg(short, long, default_value_t=4, value_parser=clap::value_parser!(u8).range(1..=8))]
     indent: u8,
+
+    /// Keep the source convention or normalize to LF or CRLF.
+    #[arg(long,value_enum,default_value_t=LineEnding::Preserve)]
+    line_ending: LineEnding,
 
     /// Select one method by name in .class or .javap input.
     #[arg(short, long)]
@@ -224,6 +236,9 @@ fn run(args: Args) -> Result<bool> {
     if bytecode && (args.check || args.diff) {
         anyhow::bail!("--check and --diff are for Java source");
     }
+    if bytecode && args.line_ending != LineEnding::Preserve {
+        anyhow::bail!("--line-ending is for Java source");
+    }
     let input = match (path, &args.file) {
         (Some(p), _) if class || jar => {
             bytecode::disassemble(p, args.javap.as_deref(), args.class_name.as_deref())?
@@ -259,7 +274,13 @@ fn run(args: Args) -> Result<bool> {
             report.text
         }
     } else {
-        let listing = source::format(&input, width);
+        let mut listing = source::format(&input, width);
+        if args.line_ending != LineEnding::Preserve {
+            listing.text = listing.text.replace("\r\n", "\n");
+            if args.line_ending == LineEnding::Crlf {
+                listing.text = listing.text.replace('\n', "\r\n");
+            }
+        }
         if !args.quiet {
             log(
                 "polose",

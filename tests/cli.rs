@@ -9,6 +9,24 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn line_ending_mode_is_explicit_and_respected_by_checks() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.java"), "class C {\r\n    int n;\r\n}\r\n").unwrap();
+    assert!(w.run(&["Demo.java", "--check"]).status.success());
+    let result = w.run(&["Demo.java", "--stdout", "--line-ending", "lf"]);
+    assert!(!result.stdout.contains(&b'\r'));
+    assert_eq!(
+        w.run(&["Demo.java", "--check", "--line-ending", "lf"])
+            .status
+            .code(),
+        Some(1)
+    );
+    fs::write(w.0.join("Unix.java"), "class C {}\n").unwrap();
+    let result = w.run(&["Unix.java", "--stdout", "--line-ending", "crlf"]);
+    assert!(result.stdout.windows(2).any(|b| b == b"\r\n"));
+}
+
+#[test]
 fn json_reports_are_parseable_for_source_and_bytecode() {
     let w = Workspace::new();
     fs::write(w.0.join("Demo.java"), "class C {int n;}").unwrap();
