@@ -45,6 +45,10 @@ Choose a fresh output name to format again
 `--line-ending lf` or `--line-ending crlf` explicitly normalizes source newlines
 The default preserves the input convention
 
+`--config examples/polose.json` reads project formatting preferences
+Command line choices override the configuration
+Unknown settings and invalid values are reported before files are processed
+
 Directory mode reads Java files in sorted order
 Use `--recursive` to include nested directories
 Repeat `--exclude NAME` to skip exact file or directory names such as build or generated
