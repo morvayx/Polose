@@ -264,6 +264,21 @@ fn run(args: Args) -> Result<bool> {
                     visible_text(interface.as_str().unwrap())
                 )?;
             }
+            for key in ["fields", "methods"] {
+                writeln!(
+                    io::stdout().lock(),
+                    "  {key} {}",
+                    info[key].as_array().unwrap().len()
+                )?;
+                for member in info[key].as_array().unwrap() {
+                    writeln!(
+                        io::stdout().lock(),
+                        "    {}  {}",
+                        visible_text(member["name"].as_str().unwrap()),
+                        visible_text(member["descriptor"].as_str().unwrap())
+                    )?;
+                }
+            }
         }
         return Ok(true);
     }

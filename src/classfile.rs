@@ -23,6 +23,44 @@ impl<'a> Reader<'a> {
         let b = self.take(2)?;
         Ok(u16::from_be_bytes([b[0], b[1]]))
     }
+    fn u32(&mut self) -> Result<u32> {
+        let b = self.take(4)?;
+        Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    }
+}
+
+fn utf8(strings: &[Option<String>], index: u16) -> Result<&str> {
+    strings
+        .get(usize::from(index))
+        .and_then(Option::as_deref)
+        .context("invalid UTF-8 reference")
+}
+
+fn attributes(r: &mut Reader<'_>, strings: &[Option<String>]) -> Result<Vec<String>> {
+    let count = r.u16()?;
+    let mut names = Vec::new();
+    for _ in 0..count {
+        let name = utf8(strings, r.u16()?)?.to_owned();
+        let length = usize::try_from(r.u32()?).context("attribute too large")?;
+        r.take(length)?;
+        names.push(name);
+    }
+    Ok(names)
+}
+
+fn members(r: &mut Reader<'_>, strings: &[Option<String>]) -> Result<Vec<Value>> {
+    let count = r.u16()?;
+    let mut members = Vec::new();
+    for _ in 0..count {
+        let flags = r.u16()?;
+        let name = utf8(strings, r.u16()?)?;
+        let descriptor = utf8(strings, r.u16()?)?;
+        let names = attributes(r, strings)?;
+        members.push(
+            json!({"name":name,"descriptor":descriptor,"access_flags":flags,"attributes":names}),
+        );
+    }
+    Ok(members)
 }
 pub fn inspect(data: &[u8]) -> Result<Value> {
     let mut r = Reader { data, pos: 0 };
@@ -88,8 +126,14 @@ pub fn inspect(data: &[u8]) -> Result<Value> {
     for _ in 0..n {
         interfaces.push(name(r.u16()?)?);
     }
+    let fields = members(&mut r, &strings).context("invalid field table")?;
+    let methods = members(&mut r, &strings).context("invalid method table")?;
+    let attributes = attributes(&mut r, &strings).context("invalid class attributes")?;
+    if r.pos != data.len() {
+        bail!("unexpected bytes after class attributes");
+    }
     Ok(
-        json!({"name":name(this)?,"super":if super_class==0 {None}else{Some(name(super_class)?)},"major":major,"minor":minor,"access_flags":flags,"interfaces":interfaces}),
+        json!({"name":name(this)?,"super":if super_class==0 {None}else{Some(name(super_class)?)},"major":major,"minor":minor,"access_flags":flags,"interfaces":interfaces,"fields":fields,"methods":methods,"attributes":attributes}),
     )
 }
 #[cfg(test)]
@@ -107,6 +151,7 @@ mod tests {
             data.extend(bytes);
         }
         data.extend(b"\x00\x21\x00\x02\x00\x04\x00\x00");
+        data.extend([0; 6]);
         data
     }
     #[test]
@@ -116,6 +161,33 @@ mod tests {
         assert_eq!(info["name"], "C");
         assert_eq!(info["super"], "java/lang/Object");
         assert_eq!(info["major"], 65);
+        for n in 0..data.len() {
+            assert!(inspect(&data[..n]).is_err(), "prefix {n}");
+        }
+    }
+
+    #[test]
+    fn reads_member_tables_and_rejects_truncated_members() {
+        let mut data = b"\xca\xfe\xba\xbe\x00\x00\x00\x41\x00\x09".to_vec();
+        for (tag, bytes) in [
+            (1, b"\x00\x01C".as_slice()),
+            (7, b"\x00\x01"),
+            (1, b"\x00\x10java/lang/Object"),
+            (7, b"\x00\x03"),
+            (1, b"\x00\x05value"),
+            (1, b"\x00\x01I"),
+            (1, b"\x00\x04read"),
+            (1, b"\x00\x03()I"),
+        ] {
+            data.push(tag);
+            data.extend(bytes);
+        }
+        data.extend(b"\x00\x21\x00\x02\x00\x04\x00\x00");
+        data.extend(b"\x00\x01\x00\x02\x00\x05\x00\x06\x00\x00");
+        data.extend(b"\x00\x01\x00\x01\x00\x07\x00\x08\x00\x00\x00\x00");
+        let info = inspect(&data).unwrap();
+        assert_eq!(info["fields"][0]["name"], "value");
+        assert_eq!(info["methods"][0]["descriptor"], "()I");
         for n in 0..data.len() {
             assert!(inspect(&data[..n]).is_err(), "prefix {n}");
         }
