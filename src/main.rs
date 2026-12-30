@@ -1,4 +1,5 @@
 mod bytecode;
+mod highlight;
 mod input;
 mod output;
 mod source;
@@ -147,17 +148,22 @@ fn preview(text: &str, width: usize, range: Option<(usize, usize)>) -> io::Resul
         ("", "")
     };
     let guide = format!("│{:gap$}", "", gap = width - 1);
+    let mut highlighter = highlight::Highlighter::default();
     for (i, line) in text.lines().enumerate() {
+        let depth = line.bytes().take_while(|&c| c == b' ').count() / width;
+        let painted = highlighter.paint(
+            &visible_text(&line[depth * width..]),
+            color(out.is_terminal()),
+        );
         if range.is_some_and(|(start, end)| i + 1 < start || i + 1 > end) {
             continue;
         }
-        let depth = line.bytes().take_while(|&c| c == b' ').count() / width;
         writeln!(
             out,
             "{blue}{:>5}  {}{reset}{}",
             i + 1,
             guide.repeat(depth),
-            visible_text(&line[depth * width..])
+            painted
         )?;
     }
     Ok(())
