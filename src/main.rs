@@ -231,7 +231,28 @@ fn run(args: Args) -> Result<bool> {
     if args.check {
         if input != text {
             if !args.quiet {
-                log("check", "formatting differs");
+                let before: Vec<_> = input.split_inclusive('\n').collect();
+                let after: Vec<_> = text.split_inclusive('\n').collect();
+                let changed = (0..before.len().max(after.len()))
+                    .find(|&i| before.get(i) != after.get(i))
+                    .unwrap_or(0);
+                log(
+                    "check",
+                    format_args!("formatting differs at line {}", changed + 1),
+                );
+                for (label, line) in [
+                    ("before", before.get(changed)),
+                    ("after", after.get(changed)),
+                ] {
+                    let excerpt: String = line
+                        .copied()
+                        .unwrap_or("<end of file>")
+                        .chars()
+                        .take(100)
+                        .flat_map(char::escape_debug)
+                        .collect();
+                    log(label, excerpt);
+                }
             }
             return Ok(false);
         }

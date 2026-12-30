@@ -9,6 +9,20 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn check_explains_the_first_difference_without_writing_a_file() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.java"), "class C {\nint n;\n}\n").unwrap();
+    let output = w.run(&["Demo.java", "--check"]);
+    assert_eq!(output.status.code(), Some(1));
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("differs at line 2"));
+    assert!(error.contains("before"));
+    assert!(error.contains("after"));
+    assert!(output.stdout.is_empty());
+    assert!(!w.0.join("Demo.polose.java").exists());
+}
+
+#[test]
 fn explicit_color_only_styles_logs_and_preview() {
     let w = Workspace::new();
     fs::write(w.0.join("Demo.java"), "class C {}").unwrap();
