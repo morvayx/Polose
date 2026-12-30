@@ -140,6 +140,8 @@ polose app.jar --class com.example.Main --method run --stdout
 
 Class discovery reads archive names without extracting files or needing a JDK
 Inspecting a selected class uses `javap` and does not execute its code
+`--class NAME --class-info` inspects the class directly in Rust without a JDK
+In-memory JAR class inspection accepts entries up to 64 MiB
 Versioned classes under `META-INF` are excluded from the base class list
 
 `--dot` exports Graphviz text with one cluster per method

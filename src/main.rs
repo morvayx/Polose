@@ -120,7 +120,7 @@ struct Args {
     list_classes: bool,
 
     /// Read class version and identity without requiring a JDK.
-    #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","method","class_name"])]
+    #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","method"])]
     class_info: bool,
 
     /// List decompiler labels and their formatted line numbers.
@@ -256,11 +256,21 @@ fn run(args: Args) -> Result<bool> {
         .and_then(|s| s.to_str())
         .unwrap_or("");
     let class = extension.eq_ignore_ascii_case("class");
+    let jar = extension.eq_ignore_ascii_case("jar");
     if args.class_info {
-        let file = path
-            .filter(|_| class)
-            .context("--class-info requires a .class file")?;
-        let info = classfile::inspect(&fs::read(file)?)?;
+        let file = path.context("--class-info requires a class or JAR file")?;
+        let bytes = if jar {
+            let name = args
+                .class_name
+                .as_deref()
+                .context("select a JAR class with --class")?;
+            archive::read_class(file, name)?
+        } else if class {
+            fs::read(file)?
+        } else {
+            anyhow::bail!("--class-info requires a class or JAR file");
+        };
+        let info = classfile::inspect(&bytes)?;
         if args.json {
             writeln!(
                 io::stdout().lock(),
@@ -302,7 +312,6 @@ fn run(args: Args) -> Result<bool> {
         }
         return Ok(true);
     }
-    let jar = extension.eq_ignore_ascii_case("jar");
     if args.list_classes || args.class_name.is_some() || jar {
         let jar_path = path
             .filter(|_| jar)
