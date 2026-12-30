@@ -127,6 +127,10 @@ struct Args {
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","class_info"])]
     labels: bool,
 
+    /// List symbolic method and field references found by javap.
+    #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","class_info","labels"])]
+    references: bool,
+
     /// Emit a structured Java or bytecode report to stdout.
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes"])]
     json: bool,
@@ -335,7 +339,7 @@ fn run(args: Args) -> Result<bool> {
     if bytecode && args.labels {
         anyhow::bail!("--labels is for Java or decompiler source");
     }
-    if !bytecode && (args.method.is_some() || args.dot || args.list_methods) {
+    if !bytecode && (args.method.is_some() || args.dot || args.list_methods || args.references) {
         anyhow::bail!("--method and --dot require a .class or .javap input");
     }
     if bytecode && (args.check || args.diff) {
@@ -369,7 +373,32 @@ fn run(args: Args) -> Result<bool> {
                 format_args!("methods {}  ·  blocks {}", report.methods, report.blocks),
             );
         }
-        if args.json {
+        if args.references {
+            let mut found = Vec::new();
+            for method in &report.details {
+                for instruction in method["instructions"].as_array().unwrap() {
+                    if !instruction["reference"].is_null() {
+                        found.push(serde_json::json!({"method":method["signature"],"offset":instruction["offset"],"line":instruction["line"],"kind":instruction["reference"]["kind"],"symbol":instruction["reference"]["symbol"]}));
+                    }
+                }
+            }
+            if args.json {
+                serde_json::to_string_pretty(&found)? + "\n"
+            } else {
+                found
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "{} @ {}  {}  {}\n",
+                            r["method"].as_str().unwrap(),
+                            r["offset"],
+                            r["kind"].as_str().unwrap(),
+                            r["symbol"].as_str().unwrap()
+                        )
+                    })
+                    .collect()
+            }
+        } else if args.json {
             serde_json::to_string_pretty(
                 &serde_json::json!({"kind":"bytecode","methods":report.details}),
             )? + "\n"
@@ -476,6 +505,7 @@ fn run(args: Args) -> Result<bool> {
         }
         preview(&text, if bytecode { 2 } else { width }, args.lines)?;
     } else if args.stdout
+        || args.references
         || args.labels
         || args.json
         || (args.list_methods && args.out.is_none())
@@ -553,6 +583,7 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         || args.json
         || args.class_info
         || args.labels
+        || args.references
     {
         anyhow::bail!("directory mode supports Java files with --indent or --check or --quiet");
     }
