@@ -55,9 +55,11 @@ fn members(r: &mut Reader<'_>, strings: &[Option<String>]) -> Result<Vec<Value>>
         let flags = r.u16()?;
         let name = utf8(strings, r.u16()?)?;
         let descriptor = utf8(strings, r.u16()?)?;
+        let readable =
+            crate::descriptor::describe(descriptor).context("invalid member descriptor")?;
         let names = attributes(r, strings)?;
         members.push(
-            json!({"name":name,"descriptor":descriptor,"access_flags":flags,"attributes":names}),
+            json!({"name":name,"descriptor":descriptor,"type":readable,"access_flags":flags,"attributes":names}),
         );
     }
     Ok(members)

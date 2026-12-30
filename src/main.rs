@@ -2,6 +2,7 @@ mod archive;
 mod bytecode;
 mod classfile;
 mod config;
+mod descriptor;
 mod highlight;
 mod input;
 mod labels;
@@ -41,6 +42,10 @@ enum LineEnding {
 struct Args {
     /// File to read, or - for standard input. Omit to try Parcel.java.
     file: Option<PathBuf>,
+
+    /// Explain a JVM descriptor without reading a class file.
+    #[arg(long,conflicts_with_all=["file","out","stdout","tree","check","diff","dot","list_methods","list_classes","class_info","labels","method","class_name"])]
+    describe: Option<String>,
 
     /// Read formatting defaults from a JSON configuration file.
     #[arg(long)]
@@ -222,6 +227,21 @@ fn preview(text: &str, width: usize, range: Option<(usize, usize)>) -> io::Resul
 }
 
 fn run(args: Args) -> Result<bool> {
+    if let Some(text) = args.describe.as_deref() {
+        let readable = descriptor::describe(text)?;
+        if args.json {
+            writeln!(
+                io::stdout().lock(),
+                "{}",
+                serde_json::to_string_pretty(
+                    &serde_json::json!({"descriptor":text,"type":readable})
+                )?
+            )?;
+        } else {
+            writeln!(io::stdout().lock(), "{}", visible_text(&readable))?;
+        }
+        return Ok(true);
+    }
     if let Some(path) = args.file.as_deref().filter(|p| p.is_dir()) {
         return run_directory(path, &args);
     }
@@ -275,7 +295,7 @@ fn run(args: Args) -> Result<bool> {
                         io::stdout().lock(),
                         "    {}  {}",
                         visible_text(member["name"].as_str().unwrap()),
-                        visible_text(member["descriptor"].as_str().unwrap())
+                        visible_text(member["type"].as_str().unwrap())
                     )?;
                 }
             }
