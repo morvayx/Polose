@@ -117,6 +117,7 @@ Method names select all matching overloads
 Pass a full signature including its semicolon to `--method` to select one overload
 Class output is saved as `Parcel.polose.txt` by default
 Exception handler edges are shown separately
+Catch types are retained in text and graph labels and JSON exception ranges
 The reader presents bytecode blocks without reconstructing Java source
 `--json` emits source statistics or structured bytecode with offsets and branch targets
 
