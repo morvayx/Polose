@@ -91,6 +91,10 @@ struct Args {
     #[arg(long, conflicts_with_all=["out","stdout","tree","check","diff","dot","method","list_methods","class_name"])]
     list_classes: bool,
 
+    /// Emit a structured Java or bytecode report to stdout.
+    #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes"])]
+    json: bool,
+
     /// Suppress progress messages.
     #[arg(short, long)]
     quiet: bool,
@@ -245,7 +249,11 @@ fn run(args: Args) -> Result<bool> {
                 format_args!("methods {}  ·  blocks {}", report.methods, report.blocks),
             );
         }
-        if args.list_methods {
+        if args.json {
+            serde_json::to_string_pretty(
+                &serde_json::json!({"kind":"bytecode","methods":report.details}),
+            )? + "\n"
+        } else if args.list_methods {
             report.names.join("\n") + "\n"
         } else {
             report.text
@@ -269,7 +277,13 @@ fn run(args: Args) -> Result<bool> {
                 format_args!("{} unmatched braces preserved", listing.unmatched),
             );
         }
-        listing.text
+        if args.json {
+            serde_json::to_string_pretty(
+                &serde_json::json!({"kind":"java","lines":listing.text.lines().count(),"blocks":listing.blocks,"max_depth":listing.depth,"unmatched_braces":listing.unmatched,"changed":input!=listing.text,"formatted":listing.text}),
+            )? + "\n"
+        } else {
+            listing.text
+        }
     };
     if args.diff {
         let name = path
@@ -312,7 +326,8 @@ fn run(args: Args) -> Result<bool> {
             }
             return Ok(false);
         }
-    } else if args.tree || (args.file.is_none() && args.out.is_none() && !args.stdout) {
+    } else if args.tree || (args.file.is_none() && args.out.is_none() && !args.stdout && !args.json)
+    {
         if args
             .lines
             .is_some_and(|(start, _)| start > text.lines().count())
@@ -324,6 +339,7 @@ fn run(args: Args) -> Result<bool> {
         }
         preview(&text, if bytecode { 2 } else { width }, args.lines)?;
     } else if args.stdout
+        || args.json
         || (args.list_methods && args.out.is_none())
         || (path.is_none() && args.out.is_none())
     {
@@ -385,6 +401,7 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         || args.dot
         || args.list_classes
         || args.class_name.is_some()
+        || args.json
     {
         anyhow::bail!("directory mode supports Java files with --indent or --check or --quiet");
     }
