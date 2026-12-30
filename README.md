@@ -79,6 +79,8 @@ Install a JDK with `javac` and `javap` then compile the included example
 Add `--json` for a structured header report
 This header inspection does not verify the whole class
 Field and method names and raw descriptors are included with their access flags and attribute names
+`polose --describe '(IZ)I'` explains a descriptor as `(int, boolean) -> int`
+Class metadata also includes readable field and method types
 
 ```sh
 javac -g -d examples examples/Parcel.java
