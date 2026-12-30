@@ -1,4 +1,5 @@
 mod bytecode;
+mod input;
 mod source;
 
 use anyhow::{Context, Result};
@@ -180,9 +181,7 @@ fn run(args: Args) -> Result<bool> {
     }
     let input = match (path, &args.file) {
         (Some(p), _) if class => bytecode::disassemble(p)?,
-        (Some(p), _) => {
-            fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?
-        }
+        (Some(p), _) => input::read(p)?,
         (_, Some(_)) => {
             let mut buf = String::new();
             io::stdin().read_to_string(&mut buf)?;
