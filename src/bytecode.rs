@@ -70,6 +70,43 @@ impl Instruction<'_> {
 }
 
 impl Method<'_> {
+    fn validate(&self) -> Result<()> {
+        let offsets: BTreeSet<u32> = self.code.iter().map(|i| i.pc).collect();
+        if self.code.windows(2).any(|pair| pair[0].pc >= pair[1].pc) {
+            bail!(
+                "instruction offsets are not increasing in {}",
+                self.signature
+            );
+        }
+        for instruction in &self.code {
+            let mut targets: Vec<u32> = instruction
+                .cases
+                .iter()
+                .map(|&(_, target)| target)
+                .collect();
+            if instruction.jump() {
+                targets.push(instruction.target()?);
+            }
+            for target in targets {
+                if !offsets.contains(&target) {
+                    bail!(
+                        "missing instruction at branch target {target} in {}",
+                        self.signature
+                    );
+                }
+            }
+            if instruction.switch() && !instruction.cases.iter().any(|&(key, _)| key == "default") {
+                bail!("missing default target for switch at {}", instruction.pc);
+            }
+        }
+        for &(start, end, target) in &self.handlers {
+            if start >= end || !offsets.contains(&start) || !offsets.contains(&target) {
+                bail!("invalid exception handler in {}", self.signature);
+            }
+        }
+        Ok(())
+    }
+
     fn name(&self) -> &str {
         let prefix = self.signature.split('(').next().unwrap_or("");
         if prefix == "static {};" {
@@ -193,6 +230,7 @@ fn read(input: &str, filter: Option<&str>, graph: bool) -> Result<Report> {
             if !method.code.is_empty()
                 && filter.is_none_or(|name| name == method.name() || name == method.signature)
             {
+                method.validate()?;
                 if report.methods != 0 {
                     report.text.push('\n');
                 }
@@ -337,6 +375,26 @@ impl Method<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_broken_targets_and_duplicate_offsets() {
+        for body in [
+            "0: goto 12",
+            "0: nop\n0: return",
+            "0: lookupswitch {\n1: 8\n}\n8: return",
+        ] {
+            let input = format!("void run();\nCode:\n{body}");
+            assert!(format(&input, None).is_err());
+            assert!(graph(&input, None).is_err());
+        }
+    }
+
+    #[test]
+    fn accepts_end_of_code_as_an_exception_range_end() {
+        let input = "void run();\nCode:\n0: nop\n1: return\n2: athrow\nException table:\nfrom to target type\n0 2 2 any";
+        let report = format(input, None).unwrap();
+        assert!(report.text.contains("catch [0, 2) → B0002"));
+    }
 
     #[test]
     fn lists_signatures_and_selects_one_overload() {
