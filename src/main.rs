@@ -1,0 +1,179 @@
+mod source;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, IsTerminal, Read, Write},
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+/// Lay out Java source and incomplete decompiler listings without executing them.
+#[derive(Parser)]
+#[command(version, name = "polose")]
+struct Args {
+    /// File to read, or - for standard input. Omit to try Parcel.java.
+    file: Option<PathBuf>,
+
+    /// Save to a new file instead of the default sibling copy.
+    #[arg(short, long, conflicts_with_all=["stdout","tree","check"])]
+    out: Option<PathBuf>,
+
+    /// Send plain text to stdout for piping.
+    #[arg(long, conflicts_with_all=["tree","check"])]
+    stdout: bool,
+
+    /// Preview numbered lines and indentation guides without writing a file.
+    #[arg(short, long, conflicts_with = "check")]
+    tree: bool,
+
+    /// Exit with status 1 if the file would change.
+    #[arg(long)]
+    check: bool,
+
+    /// Spaces per indentation level.
+    #[arg(short, long, default_value_t=4, value_parser=clap::value_parser!(u8).range(1..=8))]
+    indent: u8,
+
+    /// Suppress progress messages.
+    #[arg(short, long)]
+    quiet: bool,
+}
+
+fn output_path(path: &Path) -> PathBuf {
+    let mut name = path.file_stem().unwrap_or_default().to_os_string();
+    name.push(".polose.");
+    name.push(path.extension().unwrap_or("txt".as_ref()));
+    path.with_file_name(name)
+}
+
+fn color(terminal: bool) -> bool {
+    terminal && std::env::var_os("NO_COLOR").is_none()
+}
+
+fn log(label: &str, message: impl std::fmt::Display) {
+    if color(io::stderr().is_terminal()) {
+        eprintln!("\x1b[1;94m{label:>8}\x1b[0m  {message}");
+    } else {
+        eprintln!("{label:>8}  {message}");
+    }
+}
+
+fn preview(text: &str, width: usize) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    let (blue, reset) = if color(out.is_terminal()) {
+        ("\x1b[94m", "\x1b[0m")
+    } else {
+        ("", "")
+    };
+    let guide = format!("│{:gap$}", "", gap = width - 1);
+    for (i, line) in text.lines().enumerate() {
+        let depth = line.bytes().take_while(|&c| c == b' ').count() / width;
+        writeln!(
+            out,
+            "{blue}{:>5}  {}{reset}{}",
+            i + 1,
+            guide.repeat(depth),
+            &line[depth * width..]
+        )?;
+    }
+    Ok(())
+}
+
+fn safe_write(path: &Path, text: &str) -> Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .with_context(|| {
+            format!(
+                "cannot create {} (use --out with a new filename)",
+                path.display()
+            )
+        })?;
+    file.write_all(text.as_bytes())?;
+    file.flush()?;
+    Ok(())
+}
+
+fn run(args: Args) -> Result<bool> {
+    let start = Instant::now();
+    let path = args.file.as_deref().filter(|p| *p != Path::new("-"));
+    let width = usize::from(args.indent);
+    let input = match (path, &args.file) {
+        (Some(p), _) => {
+            fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?
+        }
+        (_, Some(_)) => {
+            let mut buf = String::new();
+            io::stdin().read_to_string(&mut buf)?;
+            buf
+        }
+        _ => include_str!("../examples/Parcel.java").to_owned(),
+    };
+    let listing = source::format(&input, width);
+    if !args.quiet {
+        log(
+            "polose",
+            format_args!(
+                "{} lines  ·  {} blocks  ·  depth {}",
+                listing.text.lines().count(),
+                listing.blocks,
+                listing.depth
+            ),
+        );
+    }
+    if listing.unmatched > 0 {
+        log(
+            "notice",
+            format_args!("{} unmatched braces preserved", listing.unmatched),
+        );
+    }
+    if args.check {
+        if input != listing.text {
+            if !args.quiet {
+                log("check", "formatting differs");
+            }
+            return Ok(false);
+        }
+    } else if args.tree || (args.file.is_none() && args.out.is_none() && !args.stdout) {
+        preview(&listing.text, width)?;
+    } else if args.stdout || (path.is_none() && args.out.is_none()) {
+        io::stdout().lock().write_all(listing.text.as_bytes())?;
+    } else {
+        let dest = args
+            .out
+            .or_else(|| path.map(output_path))
+            .context("missing destination")?;
+        safe_write(&dest, &listing.text)?;
+        if !args.quiet {
+            log("saved", dest.display());
+        }
+    }
+    if !args.quiet {
+        log(
+            "done",
+            format_args!("{:.2} ms", start.elapsed().as_secs_f64() * 1000.0),
+        );
+    }
+    Ok(true)
+}
+
+fn main() -> std::process::ExitCode {
+    use std::process::ExitCode;
+    match run(Args::parse()) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e)
+            if e.downcast_ref::<io::Error>()
+                .is_some_and(|err| err.kind() == io::ErrorKind::BrokenPipe) =>
+        {
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            log("error", format_args!("{e:#}"));
+            ExitCode::from(2)
+        }
+    }
+}
