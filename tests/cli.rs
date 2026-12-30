@@ -9,6 +9,20 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn preview_escapes_embedded_terminal_commands_but_pipes_preserve_source() {
+    let w = Workspace::new();
+    let text = "class C {\nString s = \"\x1b[2J\";\n}\n";
+    fs::write(w.0.join("Demo.java"), text).unwrap();
+    let output = w.run(&["Demo.java", "--tree", "--color", "never"]);
+    assert!(output.status.success());
+    assert!(!output.stdout.contains(&27));
+    assert!(String::from_utf8(output.stdout).unwrap().contains("[2J"));
+    let output = w.run(&["Demo.java", "--stdout", "--quiet"]);
+    assert!(output.stdout.contains(&27));
+    assert_eq!(fs::read_to_string(w.0.join("Demo.java")).unwrap(), text);
+}
+
+#[test]
 fn missing_explicit_javap_reports_the_selected_path() {
     let w = Workspace::new();
     fs::write(w.0.join("Demo.class"), []).unwrap();

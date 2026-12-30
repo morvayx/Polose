@@ -104,7 +104,20 @@ fn color(terminal: bool) -> bool {
     }
 }
 
+fn visible_text(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\t' {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 fn log(label: &str, message: impl std::fmt::Display) {
+    let message = visible_text(&message.to_string());
     if color(io::stderr().is_terminal()) {
         eprintln!("\x1b[1;94m{label:>8}\x1b[0m  {message}");
     } else {
@@ -139,7 +152,7 @@ fn preview(text: &str, width: usize, range: Option<(usize, usize)>) -> io::Resul
             "{blue}{:>5}  {}{reset}{}",
             i + 1,
             guide.repeat(depth),
-            &line[depth * width..]
+            visible_text(&line[depth * width..])
         )?;
     }
     Ok(())
