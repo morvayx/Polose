@@ -409,7 +409,6 @@ fn run(args: Args) -> Result<bool> {
         preview(&text, if bytecode { 2 } else { width }, args.lines)?;
     } else if args.stdout
         || args.json
-        || args.class_info
         || (args.list_methods && args.out.is_none())
         || (path.is_none() && args.out.is_none())
     {
@@ -483,6 +482,7 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         || args.list_classes
         || args.class_name.is_some()
         || args.json
+        || args.class_info
     {
         anyhow::bail!("directory mode supports Java files with --indent or --check or --quiet");
     }

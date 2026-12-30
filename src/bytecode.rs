@@ -45,7 +45,14 @@ struct Method<'a> {
     signature: &'a str,
     code: Vec<Instruction<'a>>,
     lines: BTreeMap<u32, u32>,
-    handlers: Vec<(u32, u32, u32)>,
+    handlers: Vec<Handler>,
+}
+
+struct Handler {
+    start: u32,
+    end: u32,
+    target: u32,
+    kind: String,
 }
 
 struct Instruction<'a> {
@@ -94,7 +101,7 @@ impl Method<'_> {
             }));
         }
         Ok(
-            serde_json::json!({"name":self.name(),"signature":self.signature,"blocks":self.leaders()?,"instructions":instructions,"exception_ranges":self.handlers}),
+            serde_json::json!({"name":self.name(),"signature":self.signature,"blocks":self.leaders()?,"instructions":instructions,"exception_ranges":self.handlers.iter().map(|h|serde_json::json!({"start":h.start,"end":h.end,"target":h.target,"type":h.kind})).collect::<Vec<_>>()}),
         )
     }
 
@@ -127,8 +134,11 @@ impl Method<'_> {
                 bail!("missing default target for switch at {}", instruction.pc);
             }
         }
-        for &(start, end, target) in &self.handlers {
-            if start >= end || !offsets.contains(&start) || !offsets.contains(&target) {
+        for Handler {
+            start, end, target, ..
+        } in &self.handlers
+        {
+            if start >= end || !offsets.contains(start) || !offsets.contains(target) {
                 bail!("invalid exception handler in {}", self.signature);
             }
         }
@@ -156,8 +166,8 @@ impl Method<'_> {
             starts.extend(ins.cases.iter().map(|&(_, pc)| pc));
             new_block = ins.jump() || ins.terminal() || ins.switch();
         }
-        for &(start, end, target) in &self.handlers {
-            starts.extend([start, end, target]);
+        for handler in &self.handlers {
+            starts.extend([handler.start, handler.end, handler.target]);
         }
         Ok(starts)
     }
@@ -195,8 +205,14 @@ impl Method<'_> {
                 }
             }
         }
-        for (start, end, target) in &self.handlers {
-            writeln!(out, "  catch [{start}, {end}) → B{target:04}")?;
+        for Handler {
+            start,
+            end,
+            target,
+            kind,
+        } in &self.handlers
+        {
+            writeln!(out, "  catch [{start}, {end}) → B{target:04}  {kind}")?;
         }
         Ok(blocks)
     }
@@ -293,11 +309,12 @@ fn read(input: &str, filter: Option<&str>, graph: bool) -> Result<Report> {
         } else if exceptions {
             let mut parts = line.split_whitespace();
             if let Some(start) = parts.next().and_then(|s| s.parse().ok()) {
-                method.handlers.push((
+                method.handlers.push(Handler {
                     start,
-                    parts.next().context("missing handler end")?.parse()?,
-                    parts.next().context("missing handler target")?.parse()?,
-                ));
+                    end: parts.next().context("missing handler end")?.parse()?,
+                    target: parts.next().context("missing handler target")?.parse()?,
+                    kind: parts.collect::<Vec<_>>().join(" "),
+                });
             }
         } else if in_code {
             let Some((pc, tail)) = line.split_once(':') else {
@@ -384,9 +401,12 @@ impl Method<'_> {
                     ));
                 }
             }
-            for &(begin, end, target) in &self.handlers {
-                if block.iter().any(|i| i.pc >= begin && i.pc < end) {
-                    edges.push((target, "catch".into()));
+            for handler in &self.handlers {
+                if block
+                    .iter()
+                    .any(|i| i.pc >= handler.start && i.pc < handler.end)
+                {
+                    edges.push((handler.target, format!("catch {}", handler.kind)));
                 }
             }
             for (target, label) in edges {
@@ -405,6 +425,21 @@ impl Method<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retains_catch_types_in_text_graph_and_json() {
+        let input="void run();\nCode:\n0: nop\n1: return\n2: athrow\nException table:\nfrom to target type\n0 1 2 Class java/io/IOException";
+        let report = format(input, None).unwrap();
+        assert!(report.text.contains("Class java/io/IOException"));
+        assert!(graph(input, None)
+            .unwrap()
+            .text
+            .contains("catch Class java/io/IOException"));
+        assert_eq!(
+            report.details[0]["exception_ranges"][0]["type"],
+            "Class java/io/IOException"
+        );
+    }
 
     #[test]
     fn rejects_broken_targets_and_duplicate_offsets() {
