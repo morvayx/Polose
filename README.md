@@ -112,6 +112,18 @@ Class output is saved as `Parcel.polose.txt` by default
 Exception handler edges are shown separately
 The reader presents bytecode blocks without reconstructing Java source
 
+## JAR files
+
+```sh
+polose app.jar --list-classes
+polose app.jar --class com.example.Main --list-methods
+polose app.jar --class com.example.Main --method run --stdout
+```
+
+Class discovery reads archive names without extracting files or needing a JDK
+Inspecting a selected class uses `javap` and does not execute its code
+Versioned classes under `META-INF` are excluded from the base class list
+
 `--dot` exports Graphviz text with one cluster per method
 Nodes contain instructions and edges show branch conditions and switch keys
 Use `dot -Tsvg stamps.dot -o stamps.svg` if Graphviz is installed

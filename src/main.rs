@@ -1,3 +1,4 @@
+mod archive;
 mod bytecode;
 mod highlight;
 mod input;
@@ -81,6 +82,14 @@ struct Args {
     /// Use this javap executable instead of searching PATH.
     #[arg(long)]
     javap: Option<PathBuf>,
+
+    /// Select a fully qualified class inside a JAR.
+    #[arg(long = "class")]
+    class_name: Option<String>,
+
+    /// List base classes inside a JAR without extracting or executing them.
+    #[arg(long, conflicts_with_all=["out","stdout","tree","check","diff","dot","method","list_methods","class_name"])]
+    list_classes: bool,
 
     /// Suppress progress messages.
     #[arg(short, long)]
@@ -184,7 +193,27 @@ fn run(args: Args) -> Result<bool> {
         .and_then(|s| s.to_str())
         .unwrap_or("");
     let class = extension.eq_ignore_ascii_case("class");
-    let bytecode = class || args.bytecode || extension.eq_ignore_ascii_case("javap");
+    let jar = extension.eq_ignore_ascii_case("jar");
+    if args.list_classes || args.class_name.is_some() || jar {
+        let jar_path = path
+            .filter(|_| jar)
+            .context("--class and --list-classes require a JAR file")?;
+        let classes = archive::classes(jar_path)?;
+        if args.list_classes {
+            for name in classes {
+                writeln!(io::stdout().lock(), "{name}")?;
+            }
+            return Ok(true);
+        }
+        let name = args
+            .class_name
+            .as_deref()
+            .context("select a class with --class or use --list-classes")?;
+        if name.starts_with('-') || !classes.iter().any(|s| s == name) {
+            anyhow::bail!("class {name} is not present in this JAR");
+        }
+    }
+    let bytecode = class || jar || args.bytecode || extension.eq_ignore_ascii_case("javap");
     if !bytecode && (args.method.is_some() || args.dot || args.list_methods) {
         anyhow::bail!("--method and --dot require a .class or .javap input");
     }
@@ -192,7 +221,9 @@ fn run(args: Args) -> Result<bool> {
         anyhow::bail!("--check and --diff are for Java source");
     }
     let input = match (path, &args.file) {
-        (Some(p), _) if class => bytecode::disassemble(p, args.javap.as_deref())?,
+        (Some(p), _) if class || jar => {
+            bytecode::disassemble(p, args.javap.as_deref(), args.class_name.as_deref())?
+        }
         (Some(p), _) => input::read(p)?,
         (_, Some(_)) => {
             let mut buf = String::new();
@@ -352,6 +383,8 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         || args.list_methods
         || args.bytecode
         || args.dot
+        || args.list_classes
+        || args.class_name.is_some()
     {
         anyhow::bail!("directory mode supports Java files with --indent or --check or --quiet");
     }

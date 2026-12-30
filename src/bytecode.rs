@@ -7,27 +7,30 @@ use std::{
     process::Command,
 };
 
-pub fn disassemble(path: &Path, javap: Option<&Path>) -> Result<String> {
+pub fn disassemble(path: &Path, javap: Option<&Path>, class_name: Option<&str>) -> Result<String> {
     let file = path
         .canonicalize()
         .with_context(|| path.display().to_string())?;
     let executable = javap.unwrap_or(Path::new("javap"));
-    let output = Command::new(executable)
-        .args([
-            "-J-Duser.language=en",
-            "-J-Dfile.encoding=UTF-8",
-            "-p",
-            "-c",
-            "-l",
-        ])
-        .arg(file)
-        .output()
-        .with_context(|| {
-            format!(
-                "could not start {} (install a JDK or pass a saved .javap listing)",
-                executable.display()
-            )
-        })?;
+    let mut command = Command::new(executable);
+    command.args([
+        "-J-Duser.language=en",
+        "-J-Dfile.encoding=UTF-8",
+        "-p",
+        "-c",
+        "-l",
+    ]);
+    if let Some(name) = class_name {
+        command.arg("-classpath").arg(file).arg(name);
+    } else {
+        command.arg(file);
+    }
+    let output = command.output().with_context(|| {
+        format!(
+            "could not start {} (install a JDK or pass a saved .javap listing)",
+            executable.display()
+        )
+    })?;
     if !output.status.success() {
         bail!(
             "javap failed: {}",

@@ -10,3 +10,4 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 similar = "2"
 tempfile = "3"
+zip = { version = "9", default-features = false }
