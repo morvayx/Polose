@@ -123,6 +123,10 @@ struct Args {
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","method"])]
     class_info: bool,
 
+    /// Show only public or protected members in class info.
+    #[arg(long, requires = "class_info")]
+    api: bool,
+
     /// List decompiler labels and their formatted line numbers.
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","class_info"])]
     labels: bool,
@@ -274,7 +278,15 @@ fn run(args: Args) -> Result<bool> {
         } else {
             anyhow::bail!("--class-info requires a class or JAR file");
         };
-        let info = classfile::inspect(&bytes)?;
+        let mut info = classfile::inspect(&bytes)?;
+        if args.api {
+            for key in ["fields", "methods"] {
+                info[key]
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|member| member["access_flags"].as_u64().unwrap() & 5 != 0);
+            }
+        }
         if args.json {
             writeln!(
                 io::stdout().lock(),
@@ -307,7 +319,14 @@ fn run(args: Args) -> Result<bool> {
                 for member in info[key].as_array().unwrap() {
                     writeln!(
                         io::stdout().lock(),
-                        "    {}  {}",
+                        "    {} {}  {}",
+                        member["modifiers"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|v| v.as_str().unwrap())
+                            .collect::<Vec<_>>()
+                            .join(" "),
                         visible_text(member["name"].as_str().unwrap()),
                         visible_text(member["type"].as_str().unwrap())
                     )?;
