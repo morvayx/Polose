@@ -43,6 +43,10 @@ struct Args {
     #[arg(short, long, requires = "file")]
     recursive: bool,
 
+    /// Skip this exact file or directory name during batch traversal.
+    #[arg(long="exclude",requires="file",value_parser=parse_exclusion)]
+    exclusions: Vec<String>,
+
     /// Save to a new file instead of the default sibling copy.
     #[arg(short, long, conflicts_with_all=["stdout","tree","check"])]
     out: Option<PathBuf>,
@@ -165,6 +169,14 @@ fn parse_lines(value: &str) -> std::result::Result<(usize, usize), String> {
     parse().ok_or_else(|| "use START:END with positive increasing line numbers".into())
 }
 
+fn parse_exclusion(value: &str) -> std::result::Result<String, String> {
+    if value.is_empty() || matches!(value, "." | "..") || value.contains(['/', '\\']) {
+        Err("exclude an exact file or directory name without path separators".into())
+    } else {
+        Ok(value.into())
+    }
+}
+
 fn preview(text: &str, width: usize, range: Option<(usize, usize)>) -> io::Result<()> {
     let mut out = io::stdout().lock();
     let (blue, reset) = if color(out.is_terminal()) {
@@ -198,8 +210,8 @@ fn run(args: Args) -> Result<bool> {
     if let Some(path) = args.file.as_deref().filter(|p| p.is_dir()) {
         return run_directory(path, &args);
     }
-    if args.recursive {
-        anyhow::bail!("--recursive requires a directory");
+    if args.recursive || !args.exclusions.is_empty() {
+        anyhow::bail!("--recursive and --exclude require a directory");
     }
     let start = Instant::now();
     let path = args.file.as_deref().filter(|p| *p != Path::new("-"));
@@ -393,9 +405,20 @@ fn run(args: Args) -> Result<bool> {
     Ok(true)
 }
 
-fn collect_files(root: &Path, recursive: bool, paths: &mut Vec<PathBuf>) -> Result<()> {
+fn collect_files(
+    root: &Path,
+    recursive: bool,
+    exclusions: &[String],
+    paths: &mut Vec<PathBuf>,
+) -> Result<()> {
     for entry in fs::read_dir(root).with_context(|| format!("cannot read {}", root.display()))? {
         let entry = entry?;
+        if exclusions
+            .iter()
+            .any(|name| entry.file_name() == std::ffi::OsStr::new(name))
+        {
+            continue;
+        }
         let kind = entry.file_type()?;
         let path = entry.path();
         if kind.is_file()
@@ -406,7 +429,7 @@ fn collect_files(root: &Path, recursive: bool, paths: &mut Vec<PathBuf>) -> Resu
         {
             paths.push(path);
         } else if recursive && kind.is_dir() {
-            collect_files(&path, true, paths)?;
+            collect_files(&path, true, exclusions, paths)?;
         }
     }
     Ok(())
@@ -427,7 +450,7 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         anyhow::bail!("directory mode supports Java files with --indent or --check or --quiet");
     }
     let mut paths = Vec::new();
-    collect_files(root, args.recursive, &mut paths)?;
+    collect_files(root, args.recursive, &args.exclusions, &mut paths)?;
     paths.sort();
     if paths.is_empty() {
         anyhow::bail!("no Java files found in {}", root.display());
@@ -438,6 +461,7 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         let mut item = args.clone();
         item.file = Some(path.clone());
         item.recursive = false;
+        item.exclusions.clear();
         if !args.quiet {
             log("file", path.display());
         }
