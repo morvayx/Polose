@@ -9,6 +9,21 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn label_index_is_printed_without_writing_a_file() {
+    let w = Workspace::new();
+    fs::write(
+        w.0.join("Listing.java"),
+        "block8: {\nlbl4:\n// fake:\nbreak block8;\n}\n",
+    )
+    .unwrap();
+    let output = w.run(&["Listing.java", "--labels", "--json"]);
+    assert!(output.status.success());
+    let labels: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(labels, serde_json::json!([[1, "block8"], [2, "lbl4"]]));
+    assert!(!w.0.join("Listing.polose.java").exists());
+}
+
+#[test]
 fn batch_exclusions_skip_named_directories_and_files() {
     let w = Workspace::new();
     fs::create_dir(w.0.join("generated")).unwrap();
