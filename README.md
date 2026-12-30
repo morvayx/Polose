@@ -95,6 +95,8 @@ polose Parcel.javap --method stamps --dot --out stamps.dot
 ```
 
 Method names select all matching overloads
+`--list-methods` prints every concrete method signature
+Pass a full signature including its semicolon to `--method` to select one overload
 Class output is saved as `Parcel.polose.txt` by default
 Exception handler edges are shown separately
 The reader presents bytecode blocks without reconstructing Java source

@@ -141,6 +141,7 @@ impl Method<'_> {
 pub struct Report {
     pub text: String,
     pub methods: usize,
+    pub names: Vec<String>,
     pub blocks: usize,
 }
 
@@ -189,7 +190,9 @@ fn read(input: &str, filter: Option<&str>, graph: bool) -> Result<Report> {
             && !line.contains(':')
             || line == "}"
         {
-            if !method.code.is_empty() && filter.is_none_or(|name| name == method.name()) {
+            if !method.code.is_empty()
+                && filter.is_none_or(|name| name == method.name() || name == method.signature)
+            {
                 if report.methods != 0 {
                     report.text.push('\n');
                 }
@@ -198,6 +201,7 @@ fn read(input: &str, filter: Option<&str>, graph: bool) -> Result<Report> {
                 } else {
                     method.render(&mut report.text)?
                 };
+                report.names.push(method.signature.to_owned());
                 report.methods += 1;
             }
             method = Method::default();
@@ -333,6 +337,15 @@ impl Method<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_signatures_and_selects_one_overload() {
+        let input =
+            "void run(int);\nCode:\n0: return\nvoid run(java.lang.String);\nCode:\n0: return";
+        assert_eq!(format(input, None).unwrap().names.len(), 2);
+        let report = format(input, Some("void run(int);")).unwrap();
+        assert_eq!(report.names, vec!["void run(int);"]);
+    }
 
     #[test]
     fn graph_separates_methods_and_escapes_labels() {

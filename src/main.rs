@@ -53,6 +53,10 @@ struct Args {
     #[arg(long,conflicts_with_all=["tree","check"])]
     dot: bool,
 
+    /// Print method signatures without instruction bodies.
+    #[arg(long, conflicts_with_all=["dot","tree","check"])]
+    list_methods: bool,
+
     /// Suppress progress messages.
     #[arg(short, long)]
     quiet: bool,
@@ -134,7 +138,7 @@ fn run(args: Args) -> Result<bool> {
         .unwrap_or("");
     let class = extension.eq_ignore_ascii_case("class");
     let bytecode = class || args.bytecode || extension.eq_ignore_ascii_case("javap");
-    if !bytecode && (args.method.is_some() || args.dot) {
+    if !bytecode && (args.method.is_some() || args.dot || args.list_methods) {
         anyhow::bail!("--method and --dot require a .class or .javap input");
     }
     if bytecode && args.check {
@@ -165,7 +169,11 @@ fn run(args: Args) -> Result<bool> {
                 format_args!("methods {}  ·  blocks {}", report.methods, report.blocks),
             );
         }
-        report.text
+        if args.list_methods {
+            report.names.join("\n") + "\n"
+        } else {
+            report.text
+        }
     } else {
         let listing = source::format(&input, width);
         if !args.quiet {
@@ -196,7 +204,10 @@ fn run(args: Args) -> Result<bool> {
         }
     } else if args.tree || (args.file.is_none() && args.out.is_none() && !args.stdout) {
         preview(&text, if bytecode { 2 } else { width })?;
-    } else if args.stdout || (path.is_none() && args.out.is_none()) {
+    } else if args.stdout
+        || (args.list_methods && args.out.is_none())
+        || (path.is_none() && args.out.is_none())
+    {
         io::stdout().lock().write_all(text.as_bytes())?;
     } else {
         let dest = args
@@ -250,6 +261,7 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         || args.stdout
         || args.tree
         || args.method.is_some()
+        || args.list_methods
         || args.bytecode
         || args.dot
     {
