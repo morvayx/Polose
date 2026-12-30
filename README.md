@@ -1,2 +1,114 @@
-# Polose
-java is genuinely beautiful
+<p align="center"><img src="docs/owl.svg" width="128" alt="Polose pixel owl"></p>
+<h1 align="center">Polose</h1>
+<p align="center">java is genuinely beautiful</p>
+
+Format Java listings and follow JVM bytecode from the terminal
+
+```text
+    1  public final class Parcel {
+    2  │   static int postage(int grams, boolean express) {
+    3  │   │   if (grams <= 0) {
+    4  │   │   │   return 0;
+    5  │   │   }
+```
+
+## Build
+
+Install Rust and run
+
+```sh
+cargo build --release --locked
+cargo run --release -- --help
+```
+
+The executable is `target/release/polose` or `target/release/polose.exe` on Windows
+
+## Java
+
+```sh
+polose Example.java
+polose Example.java --tree
+polose Example.java --indent 2 --out readable.java
+polose Example.java --stdout
+polose readable.java --check
+```
+
+The first command creates `Example.polose.java` beside the input
+Existing files are preserved including the original
+Choose a fresh output name to format again
+
+`--tree` prints line numbers and nesting guides without creating a file
+`--stdout` emits plain source for pipes and sends progress to stderr
+`--quiet` hides progress and `NO_COLOR` disables terminal colors
+
+The formatter handles incomplete decompiler listings including `block128` and `lbl54`
+Unmatched braces are reported and retained
+Layout changes preserve statements including unreachable statements
+Missing code and encrypted strings are left intact
+
+## Bytecode
+
+Install a JDK with `javac` and `javap` then compile the included example
+
+```sh
+javac -g -d examples examples/Parcel.java
+polose examples/Parcel.class --method stamps --stdout
+```
+
+```text
+static int stamps(int);
+  B0000  ·  line 24
+       0  iconst_0
+       1  istore_1
+          next → B0002
+  B0002  ·  line 25
+       2  iload_0
+       3  ifle → B0015
+          otherwise → B0006
+  B0006  ·  line 26
+       6  iinc  1, 1
+       9  iinc  0, -75
+      12  goto → B0002
+  B0015  ·  line 29
+      15  iload_1
+      16  ireturn
+```
+
+`ifle` takes the branch when the remaining amount is zero or negative
+The other path increments the count and subtracts 75
+`goto` returns to the condition at offset 2
+The [walkthrough](docs/bytecode.md) explains offsets and source lines
+
+Polose invokes `javap` to disassemble class files and never runs the class
+Saved listings work without a JDK
+
+```sh
+javap -p -c -l examples/Parcel.class > Parcel.javap
+polose Parcel.javap --method route --stdout
+```
+
+Method names select all matching overloads
+Class output is saved as `Parcel.polose.txt` by default
+Exception handler edges are shown separately
+The reader presents bytecode blocks without reconstructing Java source
+
+## Check
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --locked
+```
+
+Exit codes are 0 for success and 1 when `--check` finds a difference
+Input errors use exit code 2
+
+## Source
+
+| part | code | history |
+| --- | --- | --- |
+| java layout | [source](src/source.rs) | [polose 8280e56](https://github.com/morvayx/Polose/commit/8280e56) |
+| bytecode blocks | [bytecode](src/bytecode.rs) | [polose 5477053](https://github.com/morvayx/Polose/commit/5477053) |
+| command line | [main](src/main.rs) | [commits](https://github.com/morvayx/Polose/commits/main/) |
+
+The pixel owl is an original project mascot

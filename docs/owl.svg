@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 36" shape-rendering="crispEdges" role="img" aria-label="Polose owl">
+<defs>
+<g id="wing">
+<path fill="#090e27" d="M20 7H14V5H9V3H5V1H2V9H4V13H6V17H3V15H0V23H2V26H5V29H9V31H12V34H15V36H20Z"/>
+<path fill="#4768ce" d="M20 9H13V7H9V5H5V4H4V8H6V12H8V17H10V21H8V24H10V28H13V31H16V33H20Z"/>
+<path fill="#86c6ff" d="M4 4H6V6H10V8H13V10H8V9H6V8H4ZM15 10H20V13H17V12H15Z"/>
+<path fill="#2b4196" d="M2 19H5V21H9V24H11V27H13V29H10V27H6V25H4V23H2Z"/>
+<path fill="#71baff" d="M2 18H4V20H7V22H9V24H6V23H4V22H2Z"/>
+<path fill="#111837" d="M10 12H16V14H19V22H17V24H11V22H9V20H8V15H10Z"/>
+<path fill="#ffaf39" d="M10 15H12V14H15V15H17V17H18V20H16V22H12V21H10Z"/>
+<path fill="#ffea88" d="M11 15H15V16H16V19H15V20H11Z"/>
+<path fill="#161432" d="M13 16H16V20H13Z"/><path fill="white" d="M13 16H15V18H13Z"/>
+<path fill="#c4ebff" d="M13 25H17V26H20V32H17V30H15V28H13Z"/>
+<path fill="#6498e9" d="M16 26H18V28H16ZM18 28H20V30H18Z"/>
+<path fill="#ffb94d" d="M14 32H18V34H14Z"/>
+</g>
+</defs>
+<use href="#wing"/><use href="#wing" transform="translate(40 0) scale(-1 1)"/>
+<path fill="#ffba40" d="M18 21H22V23H21V25H19V23H18Z"/><path fill="#fff0a4" d="M18 21H22V22H18Z"/>
+<path fill="#a5dfff" d="M18 3H20V1H23V3H21V5H18Z"/>
+</svg>
