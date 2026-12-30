@@ -31,6 +31,12 @@ Run `polose --help` for the installed version
 | `--class-info` | inspect class identity and version directly in Rust |
 | `--list-classes` | list base classes from a JAR |
 | `--class NAME` | choose a JAR class to inspect |
+| `--describe DESCRIPTOR` | decode a JVM field or method descriptor |
+| `--references` | list javap symbols with instruction offsets |
+| `--jar-info` | summarize packages and entry sizes |
+| `--jar-version N` | select an exact versioned class for class info |
+| `--api` | show public or protected members in class info |
+| `--member NAME` | select members by name or name and descriptor |
 
 ## Files
 

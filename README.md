@@ -83,6 +83,8 @@ Field and method names and raw descriptors are included with their access flags 
 Class metadata also includes readable field and method types
 Access flag names are decoded in their class or field or method context
 `--class-info --api` limits members to public or protected visibility
+`--class-info --member postage` selects members by name
+Add a raw descriptor as in `--member 'postage:(IZ)I'` to distinguish overloads
 
 ```sh
 javac -g -d examples examples/Parcel.java

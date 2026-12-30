@@ -135,6 +135,10 @@ struct Args {
     #[arg(long, requires = "class_info")]
     api: bool,
 
+    /// Select a member name or NAME:DESCRIPTOR in class info.
+    #[arg(long, requires = "class_info")]
+    member: Option<String>,
+
     /// List decompiler labels and their formatted line numbers.
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","class_info"])]
     labels: bool,
@@ -319,6 +323,25 @@ fn run(args: Args) -> Result<bool> {
                     .as_array_mut()
                     .unwrap()
                     .retain(|member| member["access_flags"].as_u64().unwrap() & 5 != 0);
+            }
+        }
+        if let Some(pattern) = args.member.as_deref() {
+            let (name, descriptor) = pattern
+                .split_once(':')
+                .map(|(a, b)| (a, Some(b)))
+                .unwrap_or((pattern, None));
+            if name.is_empty() {
+                anyhow::bail!("member name cannot be empty");
+            }
+            for key in ["fields", "methods"] {
+                info[key].as_array_mut().unwrap().retain(|member| {
+                    member["name"] == name && descriptor.is_none_or(|d| member["descriptor"] == d)
+                });
+            }
+            if info["fields"].as_array().unwrap().is_empty()
+                && info["methods"].as_array().unwrap().is_empty()
+            {
+                anyhow::bail!("no matching visible member {pattern}");
             }
         }
         if args.json {
