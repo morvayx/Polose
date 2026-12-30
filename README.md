@@ -39,6 +39,7 @@ polose src --recursive
 
 The first command creates `Example.polose.java` beside the input
 Existing files are preserved including the original
+Output is completed in a temporary sibling file before the destination is created
 Choose a fresh output name to format again
 
 Directory mode reads Java files in sorted order

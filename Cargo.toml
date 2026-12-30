@@ -8,3 +8,4 @@ repository = "https://github.com/morvayx/Polose"
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+tempfile = "3"
