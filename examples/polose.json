@@ -1,0 +1,6 @@
+{
+  "indent": 4,
+  "line_ending": "preserve",
+  "color": "auto",
+  "exclude": ["build", "target", "generated"]
+}

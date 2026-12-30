@@ -9,6 +9,38 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn project_config_uses_defaults_but_explicit_options_win() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.java"), "class C {int n;}").unwrap();
+    fs::write(
+        w.0.join("style.json"),
+        r#"{"indent":2,"color":"never","line_ending":"lf"}"#,
+    )
+    .unwrap();
+    let args = ["Demo.java", "--config", "style.json", "--stdout"];
+    let result = w.run(&args);
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("\n  int n;"));
+    let result = w.run(&[
+        "Demo.java",
+        "--config",
+        "style.json",
+        "--stdout",
+        "--indent",
+        "4",
+    ]);
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("\n    int n;"));
+    fs::write(w.0.join("style.json"), r#"{"indent":0}"#).unwrap();
+    assert_eq!(w.run(&args).status.code(), Some(2));
+    fs::write(w.0.join("style.json"), r#"{"unknown":true}"#).unwrap();
+    assert_eq!(w.run(&args).status.code(), Some(2));
+}
+
+#[test]
 fn label_index_is_printed_without_writing_a_file() {
     let w = Workspace::new();
     fs::write(

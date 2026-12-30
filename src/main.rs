@@ -1,6 +1,7 @@
 mod archive;
 mod bytecode;
 mod classfile;
+mod config;
 mod highlight;
 mod input;
 mod labels;
@@ -8,7 +9,7 @@ mod output;
 mod source;
 
 use anyhow::{Context, Result};
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 use std::{
     fs,
     io::{self, IsTerminal, Read, Write},
@@ -40,6 +41,10 @@ enum LineEnding {
 struct Args {
     /// File to read, or - for standard input. Omit to try Parcel.java.
     file: Option<PathBuf>,
+
+    /// Read formatting defaults from a JSON configuration file.
+    #[arg(long)]
+    config: Option<PathBuf>,
 
     /// Also format Java files in subdirectories without following symlinks.
     #[arg(short, long, requires = "file")]
@@ -543,11 +548,40 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
     Ok(unchanged)
 }
 
+fn entry() -> Result<bool> {
+    let matches = Args::command().get_matches();
+    let mut args = Args::from_arg_matches(&matches).map_err(anyhow::Error::new)?;
+    if let Some(path) = args.config.as_deref() {
+        let settings = config::load(path)?;
+        let explicit =
+            |name| matches.value_source(name) == Some(clap::parser::ValueSource::CommandLine);
+        if !explicit("indent") {
+            if let Some(value) = settings.indent {
+                args.indent = value;
+            }
+        }
+        if !explicit("line_ending") {
+            if let Some(value) = settings.line_ending {
+                args.line_ending =
+                    LineEnding::from_str(&value, false).map_err(anyhow::Error::msg)?;
+            }
+        }
+        if !explicit("color") {
+            if let Some(value) = settings.color {
+                args.color = Color::from_str(&value, false).map_err(anyhow::Error::msg)?;
+            }
+        }
+        if !explicit("exclusions") && args.file.as_deref().is_some_and(Path::is_dir) {
+            args.exclusions = settings.exclude;
+        }
+    }
+    let _ = COLOR.set(args.color);
+    run(args)
+}
+
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
-    let args = Args::parse();
-    let _ = COLOR.set(args.color);
-    match run(args) {
+    match entry() {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e)
