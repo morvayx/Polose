@@ -69,6 +69,10 @@ Missing code and encrypted strings are left intact
 
 Install a JDK with `javac` and `javap` then compile the included example
 
+`polose Example.class --class-info` reads version and identity directly in Rust without a JDK
+Add `--json` for a structured header report
+This header inspection does not verify the whole class
+
 ```sh
 javac -g -d examples examples/Parcel.java
 polose examples/Parcel.class --method stamps --stdout

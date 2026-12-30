@@ -1,5 +1,6 @@
 mod archive;
 mod bytecode;
+mod classfile;
 mod highlight;
 mod input;
 mod output;
@@ -106,6 +107,10 @@ struct Args {
     /// List base classes inside a JAR without extracting or executing them.
     #[arg(long, conflicts_with_all=["out","stdout","tree","check","diff","dot","method","list_methods","class_name"])]
     list_classes: bool,
+
+    /// Read class version and identity without requiring a JDK.
+    #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","method","class_name"])]
+    class_info: bool,
 
     /// Emit a structured Java or bytecode report to stdout.
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes"])]
@@ -221,6 +226,37 @@ fn run(args: Args) -> Result<bool> {
         .and_then(|s| s.to_str())
         .unwrap_or("");
     let class = extension.eq_ignore_ascii_case("class");
+    if args.class_info {
+        let file = path
+            .filter(|_| class)
+            .context("--class-info requires a .class file")?;
+        let info = classfile::inspect(&fs::read(file)?)?;
+        if args.json {
+            writeln!(
+                io::stdout().lock(),
+                "{}",
+                serde_json::to_string_pretty(&info)?
+            )?;
+        } else {
+            writeln!(
+                io::stdout().lock(),
+                "{}\n  version {}.{}\n  superclass {}\n  flags 0x{:04x}",
+                visible_text(info["name"].as_str().unwrap()),
+                info["major"],
+                info["minor"],
+                info["super"].as_str().unwrap_or("none"),
+                info["access_flags"].as_u64().unwrap()
+            )?;
+            for interface in info["interfaces"].as_array().unwrap() {
+                writeln!(
+                    io::stdout().lock(),
+                    "  implements {}",
+                    visible_text(interface.as_str().unwrap())
+                )?;
+            }
+        }
+        return Ok(true);
+    }
     let jar = extension.eq_ignore_ascii_case("jar");
     if args.list_classes || args.class_name.is_some() || jar {
         let jar_path = path
@@ -373,6 +409,7 @@ fn run(args: Args) -> Result<bool> {
         preview(&text, if bytecode { 2 } else { width }, args.lines)?;
     } else if args.stdout
         || args.json
+        || args.class_info
         || (args.list_methods && args.out.is_none())
         || (path.is_none() && args.out.is_none())
     {
