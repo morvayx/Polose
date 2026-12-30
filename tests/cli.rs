@@ -9,6 +9,31 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn batch_exclusions_skip_named_directories_and_files() {
+    let w = Workspace::new();
+    fs::create_dir(w.0.join("generated")).unwrap();
+    for name in ["Keep.java", "Skip.java", "generated/Skip.java"] {
+        fs::write(w.0.join(name), "class C {}").unwrap();
+    }
+    let result = w.run(&[
+        ".",
+        "--recursive",
+        "--exclude",
+        "generated",
+        "--exclude",
+        "Skip.java",
+    ]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(w.0.join("Keep.polose.java").exists());
+    assert!(!w.0.join("Skip.polose.java").exists());
+    assert!(!w.0.join("generated/Skip.polose.java").exists());
+    assert_eq!(
+        w.run(&[".", "--exclude", "../other"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
 fn line_ending_mode_is_explicit_and_respected_by_checks() {
     let w = Workspace::new();
     fs::write(w.0.join("Demo.java"), "class C {\r\n    int n;\r\n}\r\n").unwrap();

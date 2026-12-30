@@ -47,6 +47,7 @@ The default preserves the input convention
 
 Directory mode reads Java files in sorted order
 Use `--recursive` to include nested directories
+Repeat `--exclude NAME` to skip exact file or directory names such as build or generated
 Generated `.polose.java` files and symlinks are skipped
 Each file gets its own sibling output and a failure does not stop the remaining files
 
