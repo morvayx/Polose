@@ -6,6 +6,57 @@ struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
 }
+
+#[derive(Clone, Copy)]
+enum Entity {
+    Class,
+    Field,
+    Method,
+}
+fn modifiers(flags: u16, entity: Entity) -> Vec<&'static str> {
+    let table: &[(u16, &str)] = match entity {
+        Entity::Class => &[
+            (1, "public"),
+            (16, "final"),
+            (32, "super"),
+            (512, "interface"),
+            (1024, "abstract"),
+            (4096, "synthetic"),
+            (8192, "annotation"),
+            (16384, "enum"),
+            (32768, "module"),
+        ],
+        Entity::Field => &[
+            (1, "public"),
+            (2, "private"),
+            (4, "protected"),
+            (8, "static"),
+            (16, "final"),
+            (64, "volatile"),
+            (128, "transient"),
+            (4096, "synthetic"),
+            (16384, "enum"),
+        ],
+        Entity::Method => &[
+            (1, "public"),
+            (2, "private"),
+            (4, "protected"),
+            (8, "static"),
+            (16, "final"),
+            (32, "synchronized"),
+            (64, "bridge"),
+            (128, "varargs"),
+            (256, "native"),
+            (1024, "abstract"),
+            (2048, "strict"),
+            (4096, "synthetic"),
+        ],
+    };
+    table
+        .iter()
+        .filter_map(|&(bit, name)| (flags & bit != 0).then_some(name))
+        .collect()
+}
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).context("class offset overflow")?;
@@ -48,7 +99,7 @@ fn attributes(r: &mut Reader<'_>, strings: &[Option<String>]) -> Result<Vec<Stri
     Ok(names)
 }
 
-fn members(r: &mut Reader<'_>, strings: &[Option<String>]) -> Result<Vec<Value>> {
+fn members(r: &mut Reader<'_>, strings: &[Option<String>], entity: Entity) -> Result<Vec<Value>> {
     let count = r.u16()?;
     let mut members = Vec::new();
     for _ in 0..count {
@@ -59,7 +110,7 @@ fn members(r: &mut Reader<'_>, strings: &[Option<String>]) -> Result<Vec<Value>>
             crate::descriptor::describe(descriptor).context("invalid member descriptor")?;
         let names = attributes(r, strings)?;
         members.push(
-            json!({"name":name,"descriptor":descriptor,"type":readable,"access_flags":flags,"attributes":names}),
+            json!({"name":name,"descriptor":descriptor,"type":readable,"access_flags":flags,"modifiers":modifiers(flags,entity),"attributes":names}),
         );
     }
     Ok(members)
@@ -128,14 +179,14 @@ pub fn inspect(data: &[u8]) -> Result<Value> {
     for _ in 0..n {
         interfaces.push(name(r.u16()?)?);
     }
-    let fields = members(&mut r, &strings).context("invalid field table")?;
-    let methods = members(&mut r, &strings).context("invalid method table")?;
+    let fields = members(&mut r, &strings, Entity::Field).context("invalid field table")?;
+    let methods = members(&mut r, &strings, Entity::Method).context("invalid method table")?;
     let attributes = attributes(&mut r, &strings).context("invalid class attributes")?;
     if r.pos != data.len() {
         bail!("unexpected bytes after class attributes");
     }
     Ok(
-        json!({"name":name(this)?,"super":if super_class==0 {None}else{Some(name(super_class)?)},"major":major,"minor":minor,"access_flags":flags,"interfaces":interfaces,"fields":fields,"methods":methods,"attributes":attributes}),
+        json!({"name":name(this)?,"super":if super_class==0 {None}else{Some(name(super_class)?)},"major":major,"minor":minor,"access_flags":flags,"modifiers":modifiers(flags,Entity::Class),"interfaces":interfaces,"fields":fields,"methods":methods,"attributes":attributes}),
     )
 }
 #[cfg(test)]
@@ -166,6 +217,14 @@ mod tests {
         for n in 0..data.len() {
             assert!(inspect(&data[..n]).is_err(), "prefix {n}");
         }
+    }
+
+    #[test]
+    fn access_bits_are_decoded_in_their_member_context() {
+        assert_eq!(modifiers(64, Entity::Field), vec!["volatile"]);
+        assert_eq!(modifiers(64, Entity::Method), vec!["bridge"]);
+        assert_eq!(modifiers(32, Entity::Class), vec!["super"]);
+        assert_eq!(modifiers(32, Entity::Method), vec!["synchronized"]);
     }
 
     #[test]

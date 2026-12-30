@@ -81,6 +81,8 @@ This header inspection does not verify the whole class
 Field and method names and raw descriptors are included with their access flags and attribute names
 `polose --describe '(IZ)I'` explains a descriptor as `(int, boolean) -> int`
 Class metadata also includes readable field and method types
+Access flag names are decoded in their class or field or method context
+`--class-info --api` limits members to public or protected visibility
 
 ```sh
 javac -g -d examples examples/Parcel.java
