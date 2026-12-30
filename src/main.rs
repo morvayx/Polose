@@ -1,11 +1,12 @@
 mod bytecode;
 mod input;
+mod output;
 mod source;
 
 use anyhow::{Context, Result};
 use clap::{Parser, ValueEnum};
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::{self, IsTerminal, Read, Write},
     path::{Path, PathBuf},
     sync::OnceLock,
@@ -158,22 +159,6 @@ fn preview(text: &str, width: usize, range: Option<(usize, usize)>) -> io::Resul
     Ok(())
 }
 
-fn safe_write(path: &Path, text: &str) -> Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .with_context(|| {
-            format!(
-                "cannot create {} (use --out with a new filename)",
-                path.display()
-            )
-        })?;
-    file.write_all(text.as_bytes())?;
-    file.flush()?;
-    Ok(())
-}
-
 fn run(args: Args) -> Result<bool> {
     if let Some(path) = args.file.as_deref().filter(|p| p.is_dir()) {
         return run_directory(path, &args);
@@ -303,7 +288,7 @@ fn run(args: Args) -> Result<bool> {
                 })
             })
             .context("missing destination")?;
-        safe_write(&dest, &text)?;
+        output::save(&dest, &text)?;
         if !args.quiet {
             log("saved", dest.display());
         }
