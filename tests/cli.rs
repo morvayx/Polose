@@ -1,0 +1,98 @@
+use std::{
+    fs,
+    io::Write,
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+struct Workspace(PathBuf);
+impl Workspace {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "polose-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_polose"))
+            .args(args)
+            .current_dir(&self.0)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap()
+    }
+}
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn refuses_to_replace_source_or_existing_output() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.java"), "class C {int n;}").unwrap();
+    let result = w.run(&["Demo.java"]);
+    assert!(result.status.success(), "{:?}", result);
+    let saved = fs::read(w.0.join("Demo.polose.java")).unwrap();
+    assert!(w.run(&["Demo.polose.java", "--check"]).status.success());
+    assert_eq!(
+        fs::read_to_string(w.0.join("Demo.java")).unwrap(),
+        "class C {int n;}"
+    );
+    assert_eq!(w.run(&["Demo.java"]).status.code(), Some(2));
+    assert_eq!(fs::read(w.0.join("Demo.polose.java")).unwrap(), saved);
+    assert_eq!(
+        w.run(&["Demo.java", "--out", "Demo.java"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn pipes_are_plain_text_and_errors_have_distinct_status() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_polose"))
+        .args(["-", "--stdout", "--quiet"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"class C {int n;}")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "class C {\n    int n;\n}\n"
+    );
+    assert!(output.stderr.is_empty());
+    let w = Workspace::new();
+    assert_eq!(w.run(&["not-found.java"]).status.code(), Some(2));
+    fs::write(w.0.join("Demo.java"), "class C {int n;}").unwrap();
+    assert_eq!(w.run(&["Demo.java", "--check"]).status.code(), Some(1));
+}
+
+#[test]
+fn saved_bytecode_works_without_launching_javap() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.javap"),"void run();\nCode:\n0: iconst_0\n1: ifeq 5\n4: return\n5: return\nLineNumberTable:\nline 7: 0").unwrap();
+    let output = w.run(&["Demo.javap", "--stdout", "--method", "run"]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("ifeq → B0005"));
+    assert!(text.contains("otherwise → B0004"));
+    assert!(text.contains("line 7"));
+    assert_eq!(
+        w.run(&["Demo.javap", "--method", "missing"]).status.code(),
+        Some(2)
+    );
+}
