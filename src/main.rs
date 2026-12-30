@@ -33,6 +33,10 @@ struct Args {
     #[arg(short, long, conflicts_with = "check")]
     tree: bool,
 
+    /// Preview an inclusive range of formatted line numbers such as 40:80.
+    #[arg(long, requires="tree", value_parser=parse_lines)]
+    lines: Option<(usize, usize)>,
+
     /// Exit with status 1 if the file would change.
     #[arg(long)]
     check: bool,
@@ -85,7 +89,16 @@ fn log(label: &str, message: impl std::fmt::Display) {
     }
 }
 
-fn preview(text: &str, width: usize) -> io::Result<()> {
+fn parse_lines(value: &str) -> std::result::Result<(usize, usize), String> {
+    let parse = || {
+        let (start, end) = value.split_once(':')?;
+        let (start, end) = (start.parse::<usize>().ok()?, end.parse::<usize>().ok()?);
+        (start > 0 && start <= end).then_some((start, end))
+    };
+    parse().ok_or_else(|| "use START:END with positive increasing line numbers".into())
+}
+
+fn preview(text: &str, width: usize, range: Option<(usize, usize)>) -> io::Result<()> {
     let mut out = io::stdout().lock();
     let (blue, reset) = if color(out.is_terminal()) {
         ("\x1b[94m", "\x1b[0m")
@@ -94,6 +107,9 @@ fn preview(text: &str, width: usize) -> io::Result<()> {
     };
     let guide = format!("│{:gap$}", "", gap = width - 1);
     for (i, line) in text.lines().enumerate() {
+        if range.is_some_and(|(start, end)| i + 1 < start || i + 1 > end) {
+            continue;
+        }
         let depth = line.bytes().take_while(|&c| c == b' ').count() / width;
         writeln!(
             out,
@@ -203,7 +219,16 @@ fn run(args: Args) -> Result<bool> {
             return Ok(false);
         }
     } else if args.tree || (args.file.is_none() && args.out.is_none() && !args.stdout) {
-        preview(&text, if bytecode { 2 } else { width })?;
+        if args
+            .lines
+            .is_some_and(|(start, _)| start > text.lines().count())
+        {
+            anyhow::bail!(
+                "start line exceeds the {} formatted lines",
+                text.lines().count()
+            );
+        }
+        preview(&text, if bytecode { 2 } else { width }, args.lines)?;
     } else if args.stdout
         || (args.list_methods && args.out.is_none())
         || (path.is_none() && args.out.is_none())

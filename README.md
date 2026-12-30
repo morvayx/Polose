@@ -44,6 +44,7 @@ Generated `.polose.java` files and symlinks are skipped
 Each file gets its own sibling output and a failure does not stop the remaining files
 
 `--tree` prints line numbers and nesting guides without creating a file
+`--tree --lines 40:80` limits the preview while retaining formatted line numbers
 `--stdout` emits plain source for pipes and sends progress to stderr
 `--quiet` hides progress and `NO_COLOR` disables terminal colors
 

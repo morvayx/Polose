@@ -9,6 +9,34 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn preview_ranges_keep_full_file_numbers_and_nesting() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.java"), "class C {\nint n;\n}").unwrap();
+    let output = w.run(&["Demo.java", "--tree", "--lines", "2:2"]);
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "    2  │   int n;\n"
+    );
+    assert_eq!(
+        w.run(&["Demo.java", "--tree", "--lines", "9:10"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        w.run(&["Demo.java", "--tree", "--lines", "2:1"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        w.run(&["Demo.java", "--lines", "1:2"]).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
 fn directories_skip_generated_files_and_continue_after_a_collision() {
     let w = Workspace::new();
     fs::create_dir(w.0.join("nested")).unwrap();
