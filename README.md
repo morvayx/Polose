@@ -129,6 +129,8 @@ Exception handler edges are shown separately
 Catch types are retained in text and graph labels and JSON exception ranges
 The reader presents bytecode blocks without reconstructing Java source
 `--json` emits source statistics or structured bytecode with offsets and branch targets
+`--references` lists symbolic method and field references with their instruction offsets
+Reference reports preserve the names printed by javap without resolving classes
 
 ## JAR files
 

@@ -9,6 +9,18 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn reference_reports_ignore_symbols_inside_string_constants() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.javap"),"void run();\nCode:\n0: getstatic #1 // Field pkg/C.count:I\n3: ldc #2 // String Method fake\n5: invokevirtual #3 // Method pkg/C.tick:()V\n8: return").unwrap();
+    let result = w.run(&["Demo.javap", "--references", "--json"]);
+    assert!(result.status.success());
+    let refs: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(refs.as_array().unwrap().len(), 2);
+    assert_eq!(refs[0]["kind"], "Field");
+    assert_eq!(refs[1]["offset"], 5);
+}
+
+#[test]
 fn project_config_uses_defaults_but_explicit_options_win() {
     let w = Workspace::new();
     fs::write(w.0.join("Demo.java"), "class C {int n;}").unwrap();

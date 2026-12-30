@@ -63,6 +63,18 @@ struct Instruction<'a> {
 }
 
 impl Instruction<'_> {
+    fn reference(&self) -> Option<serde_json::Value> {
+        let (_, comment) = self.operand.split_once("//")?;
+        let (kind, symbol) = comment.trim().split_once(' ')?;
+        if !matches!(
+            kind,
+            "Method" | "InterfaceMethod" | "Field" | "class" | "InvokeDynamic" | "Dynamic"
+        ) {
+            return None;
+        }
+        Some(serde_json::json!({"kind":kind,"symbol":symbol.trim()}))
+    }
+
     fn jump(&self) -> bool {
         self.op.starts_with("if") || matches!(self.op, "goto" | "goto_w" | "jsr" | "jsr_w")
     }
@@ -97,6 +109,7 @@ impl Method<'_> {
                 "offset":instruction.pc,"opcode":instruction.op,"operand":instruction.operand,
                 "line":self.lines.range(..=instruction.pc).next_back().map(|(_,line)|line),
                 "targets":targets,
+                "reference":instruction.reference(),
                 "cases":instruction.cases.iter().map(|&(key,pc)|serde_json::json!({"key":key,"target":pc})).collect::<Vec<_>>()
             }));
         }
