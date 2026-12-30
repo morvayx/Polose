@@ -79,6 +79,25 @@ impl Instruction<'_> {
 }
 
 impl Method<'_> {
+    fn summary(&self) -> Result<serde_json::Value> {
+        let mut instructions = Vec::new();
+        for instruction in &self.code {
+            let mut targets: Vec<u32> = instruction.cases.iter().map(|&(_, pc)| pc).collect();
+            if instruction.jump() {
+                targets.push(instruction.target()?);
+            }
+            instructions.push(serde_json::json!({
+                "offset":instruction.pc,"opcode":instruction.op,"operand":instruction.operand,
+                "line":self.lines.range(..=instruction.pc).next_back().map(|(_,line)|line),
+                "targets":targets,
+                "cases":instruction.cases.iter().map(|&(key,pc)|serde_json::json!({"key":key,"target":pc})).collect::<Vec<_>>()
+            }));
+        }
+        Ok(
+            serde_json::json!({"name":self.name(),"signature":self.signature,"blocks":self.leaders()?,"instructions":instructions,"exception_ranges":self.handlers}),
+        )
+    }
+
     fn validate(&self) -> Result<()> {
         let offsets: BTreeSet<u32> = self.code.iter().map(|i| i.pc).collect();
         if self.code.windows(2).any(|pair| pair[0].pc >= pair[1].pc) {
@@ -188,6 +207,7 @@ pub struct Report {
     pub text: String,
     pub methods: usize,
     pub names: Vec<String>,
+    pub details: Vec<serde_json::Value>,
     pub blocks: usize,
 }
 
@@ -249,6 +269,7 @@ fn read(input: &str, filter: Option<&str>, graph: bool) -> Result<Report> {
                     method.render(&mut report.text)?
                 };
                 report.names.push(method.signature.to_owned());
+                report.details.push(method.summary()?);
                 report.methods += 1;
             }
             method = Method::default();

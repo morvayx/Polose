@@ -9,6 +9,27 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn json_reports_are_parseable_for_source_and_bytecode() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.java"), "class C {int n;}").unwrap();
+    let result = w.run(&["Demo.java", "--json"]);
+    assert!(result.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["kind"], "java");
+    assert_eq!(report["changed"], true);
+    assert!(report["formatted"].as_str().unwrap().contains("    int n;"));
+    fs::write(
+        w.0.join("Demo.javap"),
+        "void run();\nCode:\n0: ifeq 4\n3: return\n4: return",
+    )
+    .unwrap();
+    let result = w.run(&["Demo.javap", "--json"]);
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["methods"][0]["instructions"][0]["targets"][0], 4);
+    assert_eq!(report["methods"][0]["blocks"], serde_json::json!([0, 3, 4]));
+}
+
+#[test]
 fn diff_shows_changes_without_writing_output() {
     let w = Workspace::new();
     fs::write(w.0.join("Demo.java"), "class C {\nint n;\n}\n").unwrap();
