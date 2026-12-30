@@ -145,7 +145,18 @@ pub struct Report {
 }
 
 pub fn format(input: &str, filter: Option<&str>) -> Result<Report> {
+    read(input, filter, false)
+}
+pub fn graph(input: &str, filter: Option<&str>) -> Result<Report> {
+    read(input, filter, true)
+}
+fn read(input: &str, filter: Option<&str>, graph: bool) -> Result<Report> {
     let mut report = Report::default();
+    if graph {
+        report
+            .text
+            .push_str("digraph Polose {\n  node [shape=box fontname=\"monospace\"];\n");
+    }
     let mut method = Method::default();
     let mut signature = "";
     let mut in_code = false;
@@ -182,7 +193,11 @@ pub fn format(input: &str, filter: Option<&str>) -> Result<Report> {
                 if report.methods != 0 {
                     report.text.push('\n');
                 }
-                report.blocks += method.render(&mut report.text)?;
+                report.blocks += if graph {
+                    method.graph(&mut report.text, report.methods)?
+                } else {
+                    method.render(&mut report.text)?
+                };
                 report.methods += 1;
             }
             method = Method::default();
@@ -236,12 +251,99 @@ pub fn format(input: &str, filter: Option<&str>) -> Result<Report> {
         }
         bail!("no bytecode found in listing (use javap -p -c -l)")
     }
+    if graph {
+        report.text.push_str("}\n");
+    }
     Ok(report)
+}
+
+fn dot_escape(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "")
+}
+impl Method<'_> {
+    fn graph(&self, out: &mut String, method: usize) -> Result<usize> {
+        let leaders = self.leaders()?;
+        let mut blocks: Vec<&[Instruction<'_>]> = Vec::new();
+        let mut from = 0;
+        for i in 1..=self.code.len() {
+            if i == self.code.len() || leaders.contains(&self.code[i].pc) {
+                blocks.push(&self.code[from..i]);
+                from = i;
+            }
+        }
+        writeln!(out, "  subgraph cluster_{method} {{")?;
+        writeln!(out, "    label=\"{}\";", dot_escape(self.signature))?;
+        for (index, block) in blocks.iter().enumerate() {
+            let start = block[0].pc;
+            let mut label = format!("B{start:04}");
+            for ins in *block {
+                write!(label, "\n{}  {} {}", ins.pc, ins.op, ins.operand)?;
+            }
+            writeln!(
+                out,
+                "    m{method}_b{start} [label=\"{}\"];",
+                dot_escape(&label)
+            )?;
+            let last = block.last().unwrap();
+            let mut edges: Vec<(u32, String)> = Vec::new();
+            if last.jump() {
+                edges.push((
+                    last.target()?,
+                    if last.op.starts_with("if") {
+                        "true".into()
+                    } else {
+                        String::new()
+                    },
+                ));
+            }
+            edges.extend(last.cases.iter().map(|&(key, pc)| (pc, key.to_string())));
+            if (!last.terminal() && !last.jump() && !last.switch()) || last.op.starts_with("if") {
+                if let Some(next) = blocks.get(index + 1) {
+                    edges.push((
+                        next[0].pc,
+                        if last.op.starts_with("if") {
+                            "false".into()
+                        } else {
+                            String::new()
+                        },
+                    ));
+                }
+            }
+            for &(begin, end, target) in &self.handlers {
+                if block.iter().any(|i| i.pc >= begin && i.pc < end) {
+                    edges.push((target, "catch".into()));
+                }
+            }
+            for (target, label) in edges {
+                writeln!(
+                    out,
+                    "    m{method}_b{start} -> m{method}_b{target} [label=\"{}\"];",
+                    dot_escape(&label)
+                )?;
+            }
+        }
+        writeln!(out, "  }}")?;
+        Ok(blocks.len())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_separates_methods_and_escapes_labels() {
+        let input = "void a();\nCode:\n0: ifeq 4\n3: return\n4: return\nvoid b();\nCode:\n0: ldc #1 // String \"quoted\"\n2: return";
+        let report = graph(input, None).unwrap();
+        assert_eq!(report.methods, 2);
+        assert!(report.text.contains("m0_b0 -> m0_b4 [label=\"true\"]"));
+        assert!(report.text.contains("m0_b0 -> m0_b3 [label=\"false\"]"));
+        assert!(report.text.contains("m1_b0"));
+        assert!(report.text.contains("\\\"quoted\\\""));
+    }
 
     #[test]
     fn preserves_backward_edges_and_line_numbers() {

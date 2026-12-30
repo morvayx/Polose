@@ -91,12 +91,17 @@ Saved listings work without a JDK
 ```sh
 javap -p -c -l examples/Parcel.class > Parcel.javap
 polose Parcel.javap --method route --stdout
+polose Parcel.javap --method stamps --dot --out stamps.dot
 ```
 
 Method names select all matching overloads
 Class output is saved as `Parcel.polose.txt` by default
 Exception handler edges are shown separately
 The reader presents bytecode blocks without reconstructing Java source
+
+`--dot` exports Graphviz text with one cluster per method
+Nodes contain instructions and edges show branch conditions and switch keys
+Use `dot -Tsvg stamps.dot -o stamps.svg` if Graphviz is installed
 
 ## Check
 

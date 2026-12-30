@@ -49,6 +49,10 @@ struct Args {
     #[arg(long)]
     bytecode: bool,
 
+    /// Export bytecode blocks and branch edges as Graphviz DOT.
+    #[arg(long,conflicts_with_all=["tree","check"])]
+    dot: bool,
+
     /// Suppress progress messages.
     #[arg(short, long)]
     quiet: bool,
@@ -130,8 +134,8 @@ fn run(args: Args) -> Result<bool> {
         .unwrap_or("");
     let class = extension.eq_ignore_ascii_case("class");
     let bytecode = class || args.bytecode || extension.eq_ignore_ascii_case("javap");
-    if !bytecode && args.method.is_some() {
-        anyhow::bail!("--method requires a .class or .javap input");
+    if !bytecode && (args.method.is_some() || args.dot) {
+        anyhow::bail!("--method and --dot require a .class or .javap input");
     }
     if bytecode && args.check {
         anyhow::bail!("--check is for Java source");
@@ -150,7 +154,11 @@ fn run(args: Args) -> Result<bool> {
         _ => include_str!("../examples/Parcel.java").to_owned(),
     };
     let text = if bytecode {
-        let report = bytecode::format(&input, args.method.as_deref())?;
+        let report = if args.dot {
+            bytecode::graph(&input, args.method.as_deref())?
+        } else {
+            bytecode::format(&input, args.method.as_deref())?
+        };
         if !args.quiet {
             log(
                 "polose",
@@ -193,7 +201,16 @@ fn run(args: Args) -> Result<bool> {
     } else {
         let dest = args
             .out
-            .or_else(|| path.map(|p| output_path(p, bytecode)))
+            .or_else(|| {
+                path.map(|p| {
+                    let dest = output_path(p, bytecode);
+                    if args.dot {
+                        dest.with_extension("dot")
+                    } else {
+                        dest
+                    }
+                })
+            })
             .context("missing destination")?;
         safe_write(&dest, &text)?;
         if !args.quiet {
@@ -229,7 +246,13 @@ fn collect_files(root: &Path, recursive: bool, paths: &mut Vec<PathBuf>) -> Resu
 }
 
 fn run_directory(root: &Path, args: &Args) -> Result<bool> {
-    if args.out.is_some() || args.stdout || args.tree || args.method.is_some() || args.bytecode {
+    if args.out.is_some()
+        || args.stdout
+        || args.tree
+        || args.method.is_some()
+        || args.bytecode
+        || args.dot
+    {
         anyhow::bail!("directory mode supports Java files with --indent or --check or --quiet");
     }
     let mut paths = Vec::new();
