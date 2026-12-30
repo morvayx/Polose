@@ -1,5 +1,23 @@
 use anyhow::{Context, Result};
-use std::{collections::BTreeSet, fs::File, path::Path};
+use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
+
+pub fn read_class(path: &Path, class: &str) -> Result<Vec<u8>> {
+    if !classes(path)?.iter().any(|name| name == class) {
+        anyhow::bail!("class {class} is not present in this JAR");
+    }
+    let mut archive = zip::ZipArchive::new(File::open(path)?)?;
+    let entry = archive.by_name(&format!("{}.class", class.replace('.', "/")))?;
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    if entry.size() > LIMIT {
+        anyhow::bail!("class entry exceeds the 64 MiB inspection limit");
+    }
+    let mut bytes = Vec::new();
+    entry.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        anyhow::bail!("class entry exceeds the 64 MiB inspection limit");
+    }
+    Ok(bytes)
+}
 
 pub fn classes(path: &Path) -> Result<Vec<String>> {
     let archive = zip::ZipArchive::new(File::open(path)?)
@@ -22,6 +40,24 @@ pub fn classes(path: &Path) -> Result<Vec<String>> {
 mod tests {
     use super::*;
     use std::io::Write;
+    #[test]
+    fn reads_a_compressed_class_in_memory_without_extracting() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.jar");
+        let mut writer = zip::ZipWriter::new(File::create(&path).unwrap());
+        writer
+            .start_file(
+                "pkg/C.class",
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
+        writer.write_all(b"class fixture").unwrap();
+        writer.finish().unwrap();
+        assert_eq!(read_class(&path, "pkg.C").unwrap(), b"class fixture");
+        assert!(read_class(&path, "pkg.Missing").is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
     #[test]
     fn lists_classes_without_extracting_archive_entries() {
         let dir = tempfile::tempdir().unwrap();
