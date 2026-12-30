@@ -9,6 +9,21 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn explicit_color_only_styles_logs_and_preview() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.java"), "class C {}").unwrap();
+    let output = w.run(&["Demo.java", "--color", "always", "--tree"]);
+    assert!(output.stdout.contains(&27));
+    assert!(output.stderr.contains(&27));
+    let output = w.run(&["Demo.java", "--color", "always", "--stdout"]);
+    assert!(!output.stdout.contains(&27));
+    assert!(output.stderr.contains(&27));
+    let output = w.run(&["Demo.java", "--color", "never", "--tree"]);
+    assert!(!output.stdout.contains(&27));
+    assert!(!output.stderr.contains(&27));
+}
+
+#[test]
 fn preview_ranges_keep_full_file_numbers_and_nesting() {
     let w = Workspace::new();
     fs::write(w.0.join("Demo.java"), "class C {\nint n;\n}").unwrap();
