@@ -53,6 +53,10 @@ struct Args {
     #[arg(long)]
     check: bool,
 
+    /// Print a unified Java diff without writing an output file.
+    #[arg(long, conflicts_with_all=["out","stdout","tree","check","dot","list_methods"])]
+    diff: bool,
+
     /// Spaces per indentation level.
     #[arg(short, long, default_value_t=4, value_parser=clap::value_parser!(u8).range(1..=8))]
     indent: u8,
@@ -178,8 +182,8 @@ fn run(args: Args) -> Result<bool> {
     if !bytecode && (args.method.is_some() || args.dot || args.list_methods) {
         anyhow::bail!("--method and --dot require a .class or .javap input");
     }
-    if bytecode && args.check {
-        anyhow::bail!("--check is for Java source");
+    if bytecode && (args.check || args.diff) {
+        anyhow::bail!("--check and --diff are for Java source");
     }
     let input = match (path, &args.file) {
         (Some(p), _) if class => bytecode::disassemble(p, args.javap.as_deref())?,
@@ -230,7 +234,20 @@ fn run(args: Args) -> Result<bool> {
         }
         listing.text
     };
-    if args.check {
+    if args.diff {
+        let name = path
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or("stdin".into());
+        let diff = similar::TextDiff::configure()
+            .timeout(std::time::Duration::from_secs(2))
+            .diff_lines(&input, &text);
+        write!(
+            io::stdout().lock(),
+            "{}",
+            diff.unified_diff().header(&name, "formatted")
+        )?;
+        return Ok(input == text);
+    } else if args.check {
         if input != text {
             if !args.quiet {
                 let before: Vec<_> = input.split_inclusive('\n').collect();

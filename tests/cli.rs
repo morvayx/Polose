@@ -9,6 +9,22 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn diff_shows_changes_without_writing_output() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.java"), "class C {\nint n;\n}\n").unwrap();
+    let result = w.run(&["Demo.java", "--diff", "--quiet"]);
+    assert_eq!(result.status.code(), Some(1));
+    let diff = String::from_utf8(result.stdout).unwrap();
+    assert!(diff.contains("--- Demo.java"));
+    assert!(diff.contains("-int n;\n+    int n;"));
+    assert!(!w.0.join("Demo.polose.java").exists());
+    fs::write(w.0.join("Same.java"), "class C {\n    int n;\n}\n").unwrap();
+    let result = w.run(&["Same.java", "--diff"]);
+    assert!(result.status.success());
+    assert!(result.stdout.is_empty());
+}
+
+#[test]
 fn preview_escapes_embedded_terminal_commands_but_pipes_preserve_source() {
     let w = Workspace::new();
     let text = "class C {\nString s = \"\x1b[2J\";\n}\n";
