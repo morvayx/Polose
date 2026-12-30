@@ -89,6 +89,7 @@ The other path increments the count and subtracts 75
 The [walkthrough](docs/bytecode.md) explains offsets and source lines
 
 Polose invokes `javap` to disassemble class files and never runs the class
+`--javap` selects an explicit executable when multiple JDKs are installed
 Saved listings work without a JDK
 
 ```sh

@@ -7,11 +7,12 @@ use std::{
     process::Command,
 };
 
-pub fn disassemble(path: &Path) -> Result<String> {
+pub fn disassemble(path: &Path, javap: Option<&Path>) -> Result<String> {
     let file = path
         .canonicalize()
         .with_context(|| path.display().to_string())?;
-    let output = Command::new("javap")
+    let executable = javap.unwrap_or(Path::new("javap"));
+    let output = Command::new(executable)
         .args([
             "-J-Duser.language=en",
             "-J-Dfile.encoding=UTF-8",
@@ -21,7 +22,12 @@ pub fn disassemble(path: &Path) -> Result<String> {
         ])
         .arg(file)
         .output()
-        .context("could not start javap (install a JDK or pass a saved .javap listing)")?;
+        .with_context(|| {
+            format!(
+                "could not start {} (install a JDK or pass a saved .javap listing)",
+                executable.display()
+            )
+        })?;
     if !output.status.success() {
         bail!(
             "javap failed: {}",
