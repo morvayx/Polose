@@ -22,6 +22,9 @@ cargo run --release -- --help
 ```
 
 The executable is `target/release/polose` or `target/release/polose.exe` on Windows
+`cargo install --path . --locked` installs it on your command search path
+The [command reference](docs/cli.md) covers inputs and exit codes
+The package workflow in Actions builds downloadable Windows and Linux archives
 
 ## Java
 
