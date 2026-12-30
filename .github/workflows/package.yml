@@ -1,0 +1,30 @@
+name: package
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  binary:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: tar czf polose-linux-x64.tar.gz -C target/release polose -C ../.. README.md docs
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path target/release/polose.exe,README.md,docs -DestinationPath polose-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polose-${{ runner.os }}
+          path: |
+            polose-linux-x64.tar.gz
+            polose-windows-x64.zip
+          if-no-files-found: error
