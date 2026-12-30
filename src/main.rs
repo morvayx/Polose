@@ -1,3 +1,4 @@
+mod bytecode;
 mod source;
 
 use anyhow::{Context, Result};
@@ -9,7 +10,7 @@ use std::{
     time::Instant,
 };
 
-/// Lay out Java source and incomplete decompiler listings without executing them.
+/// Format Java source and display JVM bytecode in labeled blocks.
 #[derive(Parser)]
 #[command(version, name = "polose")]
 struct Args {
@@ -36,15 +37,27 @@ struct Args {
     #[arg(short, long, default_value_t=4, value_parser=clap::value_parser!(u8).range(1..=8))]
     indent: u8,
 
+    /// Select one method by name in .class or .javap input.
+    #[arg(short, long)]
+    method: Option<String>,
+
+    /// Parse saved javap output from any file or standard input.
+    #[arg(long)]
+    bytecode: bool,
+
     /// Suppress progress messages.
     #[arg(short, long)]
     quiet: bool,
 }
 
-fn output_path(path: &Path) -> PathBuf {
+fn output_path(path: &Path, bytecode: bool) -> PathBuf {
     let mut name = path.file_stem().unwrap_or_default().to_os_string();
     name.push(".polose.");
-    name.push(path.extension().unwrap_or("txt".as_ref()));
+    name.push(if bytecode {
+        "txt".as_ref()
+    } else {
+        path.extension().unwrap_or("txt".as_ref())
+    });
     path.with_file_name(name)
 }
 
@@ -101,7 +114,20 @@ fn run(args: Args) -> Result<bool> {
     let start = Instant::now();
     let path = args.file.as_deref().filter(|p| *p != Path::new("-"));
     let width = usize::from(args.indent);
+    let extension = path
+        .and_then(Path::extension)
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let class = extension.eq_ignore_ascii_case("class");
+    let bytecode = class || args.bytecode || extension.eq_ignore_ascii_case("javap");
+    if !bytecode && args.method.is_some() {
+        anyhow::bail!("--method requires a .class or .javap input");
+    }
+    if bytecode && args.check {
+        anyhow::bail!("--check is for Java source");
+    }
     let input = match (path, &args.file) {
+        (Some(p), _) if class => bytecode::disassemble(p)?,
         (Some(p), _) => {
             fs::read_to_string(p).with_context(|| format!("cannot read {}", p.display()))?
         }
@@ -110,43 +136,56 @@ fn run(args: Args) -> Result<bool> {
             io::stdin().read_to_string(&mut buf)?;
             buf
         }
+        _ if bytecode => anyhow::bail!("pass a file or - for standard input"),
         _ => include_str!("../examples/Parcel.java").to_owned(),
     };
-    let listing = source::format(&input, width);
-    if !args.quiet {
-        log(
-            "polose",
-            format_args!(
-                "{} lines  ·  {} blocks  ·  depth {}",
-                listing.text.lines().count(),
-                listing.blocks,
-                listing.depth
-            ),
-        );
-    }
-    if listing.unmatched > 0 {
-        log(
-            "notice",
-            format_args!("{} unmatched braces preserved", listing.unmatched),
-        );
-    }
+    let text = if bytecode {
+        let report = bytecode::format(&input, args.method.as_deref())?;
+        if !args.quiet {
+            log(
+                "polose",
+                format_args!("methods {}  ·  blocks {}", report.methods, report.blocks),
+            );
+        }
+        report.text
+    } else {
+        let listing = source::format(&input, width);
+        if !args.quiet {
+            log(
+                "polose",
+                format_args!(
+                    "{} lines  ·  {} blocks  ·  depth {}",
+                    listing.text.lines().count(),
+                    listing.blocks,
+                    listing.depth
+                ),
+            );
+        }
+        if listing.unmatched > 0 {
+            log(
+                "notice",
+                format_args!("{} unmatched braces preserved", listing.unmatched),
+            );
+        }
+        listing.text
+    };
     if args.check {
-        if input != listing.text {
+        if input != text {
             if !args.quiet {
                 log("check", "formatting differs");
             }
             return Ok(false);
         }
     } else if args.tree || (args.file.is_none() && args.out.is_none() && !args.stdout) {
-        preview(&listing.text, width)?;
+        preview(&text, if bytecode { 2 } else { width })?;
     } else if args.stdout || (path.is_none() && args.out.is_none()) {
-        io::stdout().lock().write_all(listing.text.as_bytes())?;
+        io::stdout().lock().write_all(text.as_bytes())?;
     } else {
         let dest = args
             .out
-            .or_else(|| path.map(output_path))
+            .or_else(|| path.map(|p| output_path(p, bytecode)))
             .context("missing destination")?;
-        safe_write(&dest, &listing.text)?;
+        safe_write(&dest, &text)?;
         if !args.quiet {
             log("saved", dest.display());
         }

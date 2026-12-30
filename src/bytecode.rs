@@ -1,0 +1,275 @@
+//! Read javap's instruction listings. No Java classes are loaded by Polose.
+use anyhow::{bail, Context, Result};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    path::Path,
+    process::Command,
+};
+
+pub fn disassemble(path: &Path) -> Result<String> {
+    let file = path
+        .canonicalize()
+        .with_context(|| path.display().to_string())?;
+    let output = Command::new("javap")
+        .args([
+            "-J-Duser.language=en",
+            "-J-Dfile.encoding=UTF-8",
+            "-p",
+            "-c",
+            "-l",
+        ])
+        .arg(file)
+        .output()
+        .context("could not start javap (install a JDK or pass a saved .javap listing)")?;
+    if !output.status.success() {
+        bail!(
+            "javap failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    String::from_utf8(output.stdout).context("expected UTF-8 output from javap")
+}
+
+#[derive(Default)]
+struct Method<'a> {
+    signature: &'a str,
+    code: Vec<Instruction<'a>>,
+    lines: BTreeMap<u32, u32>,
+    handlers: Vec<(u32, u32, u32)>,
+}
+
+struct Instruction<'a> {
+    pc: u32,
+    op: &'a str,
+    operand: &'a str,
+    cases: Vec<(&'a str, u32)>,
+}
+
+impl Instruction<'_> {
+    fn jump(&self) -> bool {
+        self.op.starts_with("if") || matches!(self.op, "goto" | "goto_w" | "jsr" | "jsr_w")
+    }
+
+    fn terminal(&self) -> bool {
+        self.op.ends_with("return") || matches!(self.op, "athrow" | "ret")
+    }
+
+    fn switch(&self) -> bool {
+        matches!(self.op, "lookupswitch" | "tableswitch")
+    }
+
+    fn target(&self) -> Result<u32> {
+        self.operand
+            .split_whitespace()
+            .next()
+            .context("missing jump target")?
+            .parse()
+            .with_context(|| format!("invalid jump target at {}", self.pc))
+    }
+}
+
+impl Method<'_> {
+    fn name(&self) -> &str {
+        let prefix = self.signature.split('(').next().unwrap_or("");
+        if prefix == "static {};" {
+            return "<clinit>";
+        }
+        prefix.split_whitespace().last().unwrap_or("")
+    }
+
+    fn leaders(&self) -> Result<BTreeSet<u32>> {
+        let mut starts = BTreeSet::new();
+        let mut new_block = true;
+        for ins in &self.code {
+            if new_block {
+                starts.insert(ins.pc);
+            }
+            if ins.jump() {
+                starts.insert(ins.target()?);
+            }
+            starts.extend(ins.cases.iter().map(|&(_, pc)| pc));
+            new_block = ins.jump() || ins.terminal() || ins.switch();
+        }
+        for &(start, end, target) in &self.handlers {
+            starts.extend([start, end, target]);
+        }
+        Ok(starts)
+    }
+
+    fn render(&self, out: &mut String) -> Result<usize> {
+        let starts = self.leaders()?;
+        writeln!(out, "{}", self.signature)?;
+        let mut blocks = 0;
+        for (i, ins) in self.code.iter().enumerate() {
+            if starts.contains(&ins.pc) {
+                blocks += 1;
+                write!(out, "  B{:04}", ins.pc)?;
+                if let Some((_, line)) = self.lines.range(..=ins.pc).next_back() {
+                    write!(out, "  ·  line {line}")?;
+                }
+                writeln!(out)?;
+            }
+            write!(out, "    {:>4}  {}", ins.pc, ins.op)?;
+            if ins.jump() {
+                write!(out, " → B{:04}", ins.target()?)?;
+            } else if !ins.switch() && !ins.operand.is_empty() {
+                write!(out, "  {}", ins.operand)?;
+            }
+            writeln!(out)?;
+            for (key, target) in &ins.cases {
+                writeln!(out, "          {key:>8} → B{target:04}")?;
+            }
+            if let Some(next) = self.code.get(i + 1) {
+                if starts.contains(&next.pc) {
+                    if ins.op.starts_with("if") {
+                        writeln!(out, "          otherwise → B{:04}", next.pc)?;
+                    } else if !ins.terminal() && !ins.jump() && !ins.switch() {
+                        writeln!(out, "          next → B{:04}", next.pc)?;
+                    }
+                }
+            }
+        }
+        for (start, end, target) in &self.handlers {
+            writeln!(out, "  catch [{start}, {end}) → B{target:04}")?;
+        }
+        Ok(blocks)
+    }
+}
+
+#[derive(Default)]
+pub struct Report {
+    pub text: String,
+    pub methods: usize,
+    pub blocks: usize,
+}
+
+pub fn format(input: &str, filter: Option<&str>) -> Result<Report> {
+    let mut report = Report::default();
+    let mut method = Method::default();
+    let mut signature = "";
+    let mut in_code = false;
+    let mut in_switch = false;
+    let mut exceptions = false;
+    for raw in input.lines().map(Some).chain([None]) {
+        if raw.is_none() && in_switch {
+            bail!("unfinished switch table");
+        }
+        let line = raw.unwrap_or("}").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if in_switch {
+            if line == "}" {
+                in_switch = false;
+                continue;
+            }
+            let (key, pc) = line.split_once(':').context("unexpected switch entry")?;
+            method
+                .code
+                .last_mut()
+                .context("missing switch")?
+                .cases
+                .push((key, pc.trim().parse()?));
+            continue;
+        }
+        if line.ends_with(';')
+            && (line.contains('(') || line == "static {};")
+            && !line.contains(':')
+            || line == "}"
+        {
+            if !method.code.is_empty() && filter.is_none_or(|name| name == method.name()) {
+                if report.methods != 0 {
+                    report.text.push('\n');
+                }
+                report.blocks += method.render(&mut report.text)?;
+                report.methods += 1;
+            }
+            method = Method::default();
+            signature = line;
+            in_code = false;
+            exceptions = false;
+            continue;
+        }
+        if line == "Code:" {
+            method.signature = signature;
+            in_code = true;
+            continue;
+        }
+        if line.ends_with(':') && !line.starts_with(|c: char| c.is_ascii_digit()) {
+            in_code = false;
+            exceptions = line == "Exception table:";
+            continue;
+        }
+        if let Some((number, pc)) = line.strip_prefix("line ").and_then(|s| s.split_once(':')) {
+            method.lines.insert(pc.trim().parse()?, number.parse()?);
+        } else if exceptions {
+            let mut parts = line.split_whitespace();
+            if let Some(start) = parts.next().and_then(|s| s.parse().ok()) {
+                method.handlers.push((
+                    start,
+                    parts.next().context("missing handler end")?.parse()?,
+                    parts.next().context("missing handler target")?.parse()?,
+                ));
+            }
+        } else if in_code {
+            let Some((pc, tail)) = line.split_once(':') else {
+                continue;
+            };
+            let Ok(pc) = pc.parse() else { continue };
+            let tail = tail.trim();
+            let (op, operand) = tail.split_once(char::is_whitespace).unwrap_or((tail, ""));
+            let ins = Instruction {
+                pc,
+                op,
+                operand: operand.trim(),
+                cases: Vec::new(),
+            };
+            in_switch = ins.switch();
+            method.code.push(ins);
+        }
+    }
+
+    if report.methods == 0 {
+        if let Some(name) = filter {
+            bail!("no code found for method {name}")
+        }
+        bail!("no bytecode found in listing (use javap -p -c -l)")
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_backward_edges_and_line_numbers() {
+        let report=format("void run();\nCode:\n0: nop\n1: ifeq 7\n4: goto 0\n7: return\nLineNumberTable:\nline 14: 0",None).unwrap();
+        assert_eq!(report.blocks, 3);
+        assert!(report.text.contains("otherwise → B0004"));
+        assert!(report.text.contains("goto → B0000"));
+        assert!(report.text.contains("B0007  ·  line 14"));
+    }
+
+    #[test]
+    fn colon_in_string_does_not_end_a_method() {
+        let input = "void log();\nCode:\n0: ldc #1 // String key:\n2: return";
+        assert!(format(input, None).unwrap().text.contains("return"));
+    }
+
+    #[test]
+    fn rejects_an_incomplete_switch() {
+        assert!(format("void m();\nCode:\n0: tableswitch {\n1: 12", None).is_err());
+    }
+
+    #[test]
+    fn distinguishes_switch_keys_from_instruction_offsets() {
+        let s="void a();\nCode:\n0: return\nvoid b();\nCode:\n0: lookupswitch { // 1\n-7: 20\ndefault: 21\n}\n20: return\n21: return";
+        let report = format(s, Some("b")).unwrap();
+        assert_eq!(report.methods, 1);
+        assert_eq!(report.blocks, 3);
+        assert!(report.text.contains("-7 → B0020"));
+        assert!(!report.text.contains("void a"));
+    }
+}
