@@ -72,6 +72,10 @@ struct Args {
     #[arg(long, conflicts_with_all=["dot","tree","check"])]
     list_methods: bool,
 
+    /// Use this javap executable instead of searching PATH.
+    #[arg(long)]
+    javap: Option<PathBuf>,
+
     /// Suppress progress messages.
     #[arg(short, long)]
     quiet: bool,
@@ -180,7 +184,7 @@ fn run(args: Args) -> Result<bool> {
         anyhow::bail!("--check is for Java source");
     }
     let input = match (path, &args.file) {
-        (Some(p), _) if class => bytecode::disassemble(p)?,
+        (Some(p), _) if class => bytecode::disassemble(p, args.javap.as_deref())?,
         (Some(p), _) => input::read(p)?,
         (_, Some(_)) => {
             let mut buf = String::new();

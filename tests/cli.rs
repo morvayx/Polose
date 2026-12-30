@@ -9,6 +9,17 @@ use std::{
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn missing_explicit_javap_reports_the_selected_path() {
+    let w = Workspace::new();
+    fs::write(w.0.join("Demo.class"), []).unwrap();
+    let output = w.run(&["Demo.class", "--javap", "missing-jdk-tool", "--stdout"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8(output.stderr)
+        .unwrap()
+        .contains("could not start missing-jdk-tool"));
+}
+
+#[test]
 fn check_explains_the_first_difference_without_writing_a_file() {
     let w = Workspace::new();
     fs::write(w.0.join("Demo.java"), "class C {\nint n;\n}\n").unwrap();
