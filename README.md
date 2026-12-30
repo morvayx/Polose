@@ -78,6 +78,7 @@ Install a JDK with `javac` and `javap` then compile the included example
 `polose Example.class --class-info` reads version and identity directly in Rust without a JDK
 Add `--json` for a structured header report
 This header inspection does not verify the whole class
+Field and method names and raw descriptors are included with their access flags and attribute names
 
 ```sh
 javac -g -d examples examples/Parcel.java
