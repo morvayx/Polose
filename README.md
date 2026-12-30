@@ -47,6 +47,8 @@ Each file gets its own sibling output and a failure does not stop the remaining 
 `--tree --lines 40:80` limits the preview while retaining formatted line numbers
 `--stdout` emits plain source for pipes and sends progress to stderr
 `--quiet` hides progress and `NO_COLOR` disables terminal colors
+`--color always` forces blue logs and guides even in a captured terminal
+`--color never` disables styling and `--stdout` always stays plain source
 
 The formatter handles incomplete decompiler listings including `block128` and `lbl54`
 Unmatched braces are reported and retained

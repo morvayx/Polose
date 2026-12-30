@@ -2,13 +2,23 @@ mod bytecode;
 mod source;
 
 use anyhow::{Context, Result};
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use std::{
     fs::{self, OpenOptions},
     io::{self, IsTerminal, Read, Write},
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::Instant,
 };
+
+#[derive(Clone, Copy, Default, ValueEnum)]
+enum Color {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+static COLOR: OnceLock<Color> = OnceLock::new();
 
 /// Format Java source and display JVM bytecode in labeled blocks.
 #[derive(Parser, Clone)]
@@ -64,6 +74,10 @@ struct Args {
     /// Suppress progress messages.
     #[arg(short, long)]
     quiet: bool,
+
+    /// Control blue progress labels and preview guides.
+    #[arg(long, value_enum, default_value_t=Color::Auto)]
+    color: Color,
 }
 
 fn output_path(path: &Path, bytecode: bool) -> PathBuf {
@@ -78,7 +92,11 @@ fn output_path(path: &Path, bytecode: bool) -> PathBuf {
 }
 
 fn color(terminal: bool) -> bool {
-    terminal && std::env::var_os("NO_COLOR").is_none()
+    match COLOR.get().copied().unwrap_or_default() {
+        Color::Always => true,
+        Color::Never => false,
+        Color::Auto => terminal && std::env::var_os("NO_COLOR").is_none(),
+    }
 }
 
 fn log(label: &str, message: impl std::fmt::Display) {
@@ -329,7 +347,9 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
 
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
-    match run(Args::parse()) {
+    let args = Args::parse();
+    let _ = COLOR.set(args.color);
+    match run(args) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e)
