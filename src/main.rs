@@ -3,6 +3,7 @@ mod bytecode;
 mod classfile;
 mod highlight;
 mod input;
+mod labels;
 mod output;
 mod source;
 
@@ -111,6 +112,10 @@ struct Args {
     /// Read class version and identity without requiring a JDK.
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","method","class_name"])]
     class_info: bool,
+
+    /// List decompiler labels and their formatted line numbers.
+    #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","class_info"])]
+    labels: bool,
 
     /// Emit a structured Java or bytecode report to stdout.
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes"])]
@@ -278,6 +283,9 @@ fn run(args: Args) -> Result<bool> {
         }
     }
     let bytecode = class || jar || args.bytecode || extension.eq_ignore_ascii_case("javap");
+    if bytecode && args.labels {
+        anyhow::bail!("--labels is for Java or decompiler source");
+    }
     if !bytecode && (args.method.is_some() || args.dot || args.list_methods) {
         anyhow::bail!("--method and --dot require a .class or .javap input");
     }
@@ -346,7 +354,17 @@ fn run(args: Args) -> Result<bool> {
                 format_args!("{} unmatched braces preserved", listing.unmatched),
             );
         }
-        if args.json {
+        if args.labels {
+            let found = labels::collect(&listing.text);
+            if args.json {
+                serde_json::to_string_pretty(&found)? + "\n"
+            } else {
+                found
+                    .iter()
+                    .map(|(line, name)| format!("{line:>6}  {name}\n"))
+                    .collect()
+            }
+        } else if args.json {
             serde_json::to_string_pretty(
                 &serde_json::json!({"kind":"java","lines":listing.text.lines().count(),"blocks":listing.blocks,"max_depth":listing.depth,"unmatched_braces":listing.unmatched,"changed":input!=listing.text,"formatted":listing.text}),
             )? + "\n"
@@ -395,7 +413,8 @@ fn run(args: Args) -> Result<bool> {
             }
             return Ok(false);
         }
-    } else if args.tree || (args.file.is_none() && args.out.is_none() && !args.stdout && !args.json)
+    } else if args.tree
+        || (args.file.is_none() && args.out.is_none() && !args.stdout && !args.json && !args.labels)
     {
         if args
             .lines
@@ -408,6 +427,7 @@ fn run(args: Args) -> Result<bool> {
         }
         preview(&text, if bytecode { 2 } else { width }, args.lines)?;
     } else if args.stdout
+        || args.labels
         || args.json
         || (args.list_methods && args.out.is_none())
         || (path.is_none() && args.out.is_none())
@@ -483,6 +503,7 @@ fn run_directory(root: &Path, args: &Args) -> Result<bool> {
         || args.class_name.is_some()
         || args.json
         || args.class_info
+        || args.labels
     {
         anyhow::bail!("directory mode supports Java files with --indent or --check or --quiet");
     }

@@ -61,6 +61,8 @@ Color previews distinguish Java keywords and numbers and literals and comments
 `--color never` disables styling and `--stdout` always stays plain source
 
 The formatter handles incomplete decompiler listings including `block128` and `lbl54`
+`--labels` prints label names with formatted line numbers while ignoring comments and literals
+Combine it with `--json` to obtain an array of line and label pairs
 Unmatched braces are reported and retained
 Layout changes preserve statements including unreachable statements
 Missing code and encrypted strings are left intact
