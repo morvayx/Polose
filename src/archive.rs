@@ -1,12 +1,17 @@
 use anyhow::{Context, Result};
 use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
 
-pub fn read_class(path: &Path, class: &str) -> Result<Vec<u8>> {
-    if !classes(path)?.iter().any(|name| name == class) {
+pub fn read_class(path: &Path, class: &str, version: Option<u16>) -> Result<Vec<u8>> {
+    if version.is_none() && !classes(path)?.iter().any(|name| name == class) {
         anyhow::bail!("class {class} is not present in this JAR");
     }
     let mut archive = zip::ZipArchive::new(File::open(path)?)?;
-    let entry = archive.by_name(&format!("{}.class", class.replace('.', "/")))?;
+    let prefix = version
+        .map(|n| format!("META-INF/versions/{n}/"))
+        .unwrap_or_default();
+    let entry = archive
+        .by_name(&format!("{prefix}{}.class", class.replace('.', "/")))
+        .context("selected class entry was not found")?;
     const LIMIT: u64 = 64 * 1024 * 1024;
     if entry.size() > LIMIT {
         anyhow::bail!("class entry exceeds the 64 MiB inspection limit");
@@ -91,8 +96,8 @@ mod tests {
             .unwrap();
         writer.write_all(b"class fixture").unwrap();
         writer.finish().unwrap();
-        assert_eq!(read_class(&path, "pkg.C").unwrap(), b"class fixture");
-        assert!(read_class(&path, "pkg.Missing").is_err());
+        assert_eq!(read_class(&path, "pkg.C", None).unwrap(), b"class fixture");
+        assert!(read_class(&path, "pkg.Missing", None).is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
     #[test]
@@ -118,6 +123,8 @@ mod tests {
         assert_eq!(report["files"], 5);
         assert_eq!(report["version_directories"], serde_json::json!([21]));
         assert_eq!(report["uncompressed_bytes"], 35);
+        assert_eq!(read_class(&path, "pkg.Z", Some(21)).unwrap(), b"fixture");
+        assert!(read_class(&path, "pkg.Z", Some(17)).is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

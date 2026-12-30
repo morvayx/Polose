@@ -127,6 +127,10 @@ struct Args {
     #[arg(long,conflicts_with_all=["out","stdout","tree","check","diff","dot","list_methods","list_classes","method"])]
     class_info: bool,
 
+    /// Inspect the exact META-INF version entry in JAR class info.
+    #[arg(long,requires_all=["class_info","class_name"],value_parser=clap::value_parser!(u16).range(9..))]
+    jar_version: Option<u16>,
+
     /// Show only public or protected members in class info.
     #[arg(long, requires = "class_info")]
     api: bool,
@@ -269,6 +273,9 @@ fn run(args: Args) -> Result<bool> {
         .unwrap_or("");
     let class = extension.eq_ignore_ascii_case("class");
     let jar = extension.eq_ignore_ascii_case("jar");
+    if args.jar_version.is_some() && !jar {
+        anyhow::bail!("--jar-version requires a JAR file");
+    }
     if args.jar_info {
         let file = path
             .filter(|_| jar)
@@ -299,7 +306,7 @@ fn run(args: Args) -> Result<bool> {
                 .class_name
                 .as_deref()
                 .context("select a JAR class with --class")?;
-            archive::read_class(file, name)?
+            archive::read_class(file, name, args.jar_version)?
         } else if class {
             fs::read(file)?
         } else {

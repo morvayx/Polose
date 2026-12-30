@@ -149,6 +149,8 @@ In-memory JAR class inspection accepts entries up to 64 MiB
 Versioned classes under `META-INF` are excluded from the base class list
 `--jar-info` summarizes packages and compressed and uncompressed entry sizes
 Version directory numbers are reported separately without assuming that the manifest enables them
+`--class NAME --class-info --jar-version 17` inspects that exact versioned entry
+This explicit selection does not simulate the JVM manifest or fallback rules
 
 `--dot` exports Graphviz text with one cluster per method
 Nodes contain instructions and edges show branch conditions and switch keys
