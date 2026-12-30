@@ -7,6 +7,24 @@ use std::{
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn directories_skip_generated_files_and_continue_after_a_collision() {
+    let w = Workspace::new();
+    fs::create_dir(w.0.join("nested")).unwrap();
+    fs::write(w.0.join("One.java"), "class One{}").unwrap();
+    fs::write(w.0.join("nested/Two.java"), "class Two{}").unwrap();
+    fs::write(w.0.join("One.polose.java"), "preserve me").unwrap();
+    assert_eq!(w.run(&[".", "--recursive"]).status.code(), Some(2));
+    assert!(w.0.join("nested/Two.polose.java").exists());
+    assert!(!w.0.join("One.polose.polose.java").exists());
+    assert_eq!(
+        fs::read_to_string(w.0.join("One.polose.java")).unwrap(),
+        "preserve me"
+    );
+    assert_eq!(w.run(&[".", "--out", "wrong.java"]).status.code(), Some(2));
+    assert!(!w.0.join("wrong.java").exists());
+}
 struct Workspace(PathBuf);
 impl Workspace {
     fn new() -> Self {
